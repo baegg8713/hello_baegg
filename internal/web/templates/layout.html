@@ -16,7 +16,7 @@
   <nav>
     <a href="/about/method">계산 방법</a>
     <a href="/about/privacy">개인정보</a>
-    {{if .Admin}}<a href="/admin">운영</a> <a href="/admin/queue">대기열</a> <a href="/admin/report">보고서</a>
+    {{if .Admin}}<a href="/admin">운영</a> <a href="/admin/offers">판매 조건</a> <a href="/admin/products">상품</a> <a href="/admin/pages">질문</a> <a href="/admin/queue">대기열</a> <a href="/admin/dashboard">지표</a> <a href="/admin/report">보고서</a> <a href="/admin/audit">이력</a>
     <form method="post" action="/admin/logout" class="inline"><input type="hidden" name="csrf" value="{{.Admin.CSRF}}"><button type="submit">로그아웃</button></form>{{end}}
   </nav>
 </header>

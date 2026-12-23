@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"searchproxy/internal/core"
+	"searchproxy/internal/growth"
 	"searchproxy/internal/pages"
 )
 
@@ -145,7 +146,7 @@ func (s *Server) Handlers() map[string]core.Handler {
 	return map[string]core.Handler{
 		// 판매 조건 변경 뒤 공개 결과를 다시 계산하고 실제 변경이 있을 때만 버전을 올린다.
 		"page.refresh": func(ctx context.Context, _ json.RawMessage) error {
-			_, err := pages.Refresh(ctx, s.DB, s.now())
+			_, err := s.Engine.Refresh(ctx, s.DB, s.now())
 			s.cache.Invalidate()
 			return err
 		},
@@ -172,9 +173,33 @@ func (s *Server) RunJobs(ctx context.Context) (int, error) {
 
 // RefreshPages 는 공개 질문의 결과를 다시 계산해 바뀐 것이 있으면 캐시를 비운다.
 func (s *Server) RefreshPages(ctx context.Context) error {
-	changed, err := pages.Refresh(ctx, s.DB, s.now())
+	changed, err := s.Engine.Refresh(ctx, s.DB, s.now())
 	if len(changed) > 0 {
 		s.cache.Invalidate()
 	}
 	return err
+}
+
+// Maintain 은 주기 작업이다: 요청·캐시 지표를 DB 에 반영하고, 하루에 한 번 보관 기간이 지난 방문 기록을 정리한다.
+func (s *Server) Maintain(ctx context.Context) error {
+	var firstErr error
+	if err := s.Metrics.Flush(ctx, s.DB); err != nil {
+		firstErr = err
+	}
+	s.mu.Lock()
+	due := s.now().Sub(s.lastPurge) >= 24*time.Hour
+	if due {
+		s.lastPurge = s.now()
+	}
+	s.mu.Unlock()
+	if due {
+		ret := s.Cfg.Retention
+		if ret <= 0 {
+			ret = growth.DefaultRetention
+		}
+		if _, err := growth.Purge(ctx, s.DB, s.now(), ret); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }

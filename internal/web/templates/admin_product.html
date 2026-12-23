@@ -1,0 +1,26 @@
+{{define "content"}}
+{{$a := .Admin}}{{$d := .Data}}{{$p := $d.Product}}
+<h1>{{$p.Name}} <small>({{$p.Category}})</small></h1>
+{{if $a.CanWrite}}
+<form method="post" action="/admin/products" class="cond"><input type="hidden" name="csrf" value="{{$a.CSRF}}"><input type="hidden" name="id" value="{{$p.ID}}"><input type="hidden" name="category_id" value="{{$p.CategoryID}}">
+<label>상품명 <input name="name" value="{{$p.Name}}"></label><label>제조사 <input name="brand" value="{{$p.Brand}}"></label><button>수정</button></form>
+<form method="post" action="/admin/products/{{$p.ID}}/active" class="inline"><input type="hidden" name="csrf" value="{{$a.CSRF}}">{{if $p.Active}}<button name="action" value="disable">상품 비활성화</button>{{else}}<button name="action" value="enable">상품 활성화</button>{{end}}</form>
+{{end}}
+<h2>규격</h2>
+<table class="admin"><thead><tr><th>ID</th><th>규격</th><th>속성</th><th>판매 조건</th><th>상태</th>{{if $a.CanWrite}}<th>수정·호환</th>{{end}}</tr></thead><tbody>
+{{range $d.Variants}}<tr><td>{{.ID}}</td><td>{{.Label}}</td><td>{{range .Attrs}}{{.Name}}={{.Text}} {{end}}</td><td>{{.Offers}}</td><td>{{if .Active}}활성{{else}}비활성{{end}}</td>
+{{if $a.CanWrite}}<td><form method="post" action="/admin/variants/{{.ID}}/active" class="inline"><input type="hidden" name="csrf" value="{{$a.CSRF}}"><input type="hidden" name="product_id" value="{{$p.ID}}">{{if .Active}}<button name="action" value="disable">비활성화</button>{{else}}<button name="action" value="enable">활성화</button>{{end}}</form>
+<form method="post" action="/admin/variants/{{.ID}}/compat" class="inline"><input type="hidden" name="csrf" value="{{$a.CSRF}}"><input type="hidden" name="product_id" value="{{$p.ID}}"><input name="other_variant_id" type="number" placeholder="상대 규격 ID" size="8" required><input name="relation" placeholder="stack" size="6" required><input name="evidence" placeholder="호환 근거" size="12" required><input name="confirmed_on" type="date" required><button>호환 근거 저장</button></form></td>{{end}}</tr>{{end}}
+</tbody></table>
+{{if $a.CanWrite}}
+<h2>규격 등록 / 수정</h2>
+<p class="meta">규격 ID 를 넣으면 그 규격의 이름과 속성을 전체 다시 입력해 수정합니다(필수 속성 검증). 비우면 새 규격입니다.</p>
+<form method="post" action="/admin/products/{{$p.ID}}/variants" class="cond grid"><input type="hidden" name="csrf" value="{{$a.CSRF}}"><input type="hidden" name="product_id" value="{{$p.ID}}">
+<label>수정할 규격 ID(비움=새 규격) <input name="variant_id" type="number"></label>
+<label>규격 이름 <input name="label" required></label>
+{{range $d.Attrs}}<label>{{.Name}} ({{.Code}}){{if .Required}} *{{end}}
+{{if eq (printf "%s" .DataType) "enum"}}<select name="attr_{{.Code}}"><option value="">선택</option>{{range .EnumValues}}<option>{{.}}</option>{{end}}</select>{{else}}<input name="attr_{{.Code}}">{{end}}
+{{if .AllowedUnits}}<select name="attr_unit_{{.Code}}">{{range .AllowedUnits}}<option>{{.}}</option>{{end}}</select>{{end}}</label>{{end}}
+<button>저장</button></form>
+{{end}}
+{{end}}

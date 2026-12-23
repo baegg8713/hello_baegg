@@ -2,15 +2,13 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
 
 	"searchproxy/internal/core"
+	"searchproxy/internal/growth"
 )
 
 // 봇 종류. search: 검색 색인, user: 사용자 요청으로 가져오는 AI 에이전트, training: 학습 수집.
@@ -55,35 +53,6 @@ func classifyBot(ua string) (name, kind string, ok bool) {
 	return "", "", false
 }
 
-var aiHosts = []string{"chatgpt.com", "chat.openai.com", "perplexity.ai", "gemini.google.com", "claude.ai", "copilot.microsoft.com", "you.com", "poe.com"}
-var searchHosts = []string{"google.", "bing.com", "naver.com", "daum.net", "duckduckgo.com", "yahoo.", "search.brave.com"}
-
-// classifySource 는 Referer 로 최초 유입 경로를 분류한다. 알 수 없으면 unknown.
-func classifySource(referer string, selfHost string) string {
-	if referer == "" {
-		return "direct"
-	}
-	u, err := url.Parse(referer)
-	if err != nil || u.Host == "" {
-		return "unknown"
-	}
-	h := strings.ToLower(u.Hostname())
-	if h == selfHost {
-		return "internal"
-	}
-	for _, a := range aiHosts {
-		if h == a || strings.HasSuffix(h, "."+a) {
-			return "ai"
-		}
-	}
-	for _, a := range searchHosts {
-		if strings.Contains(h, a) {
-			return "search"
-		}
-	}
-	return "other"
-}
-
 type ctxKey int
 
 const botKey ctxKey = 1
@@ -106,47 +75,51 @@ func (s *Server) trackBots(next http.Handler) http.Handler {
 	})
 }
 
-// visitor 는 사람 방문자의 익명 식별자와 최초 유입 경로를 쿠키로 유지한다.
-// 새 방문(세션 쿠키 없음)이면 visits 에 기록한다. 봇과 운영자 요청은 기록하지 않는다.
-func (s *Server) visitor(w http.ResponseWriter, r *http.Request, record bool) (id, source string) {
+// track 은 사람 방문을 세션 단위로 기록한다. 봇은 crawler_hits 에만 남기고 방문 통계에서 제외한다.
+// 운영자와 테스트 트래픽은 별도 종류의 세션으로 남아 일반 사용자 통계와 섞이지 않는다.
+// 쿠키: vid(익명 방문자, 1년), vs(세션, 30분 슬라이딩). IP 와 전체 User-Agent 는 저장하지 않는다.
+func (s *Server) track(w http.ResponseWriter, r *http.Request, pageKind, pagePath string, recordView bool) (growth.Visit, bool) {
 	if isBot(r) {
-		return "", "bot"
+		return growth.Visit{}, false
 	}
+	kind := growth.KindHuman
 	if c, err := r.Cookie(adminCookie); err == nil {
 		if _, err := core.SessionAdmin(r.Context(), s.DB, c.Value, s.now()); err == nil {
-			return "", "admin"
+			kind = growth.KindAdmin
 		}
 	}
-	vid, _ := r.Cookie("vid")
-	fs, _ := r.Cookie("fs")
-	if vid == nil || len(vid.Value) != 32 {
-		b := make([]byte, 16)
-		rand.Read(b)
-		id = hex.EncodeToString(b)
-		source = classifySource(r.Referer(), r.Host)
-		if source == "internal" {
-			source = "unknown"
-		}
-		if q := r.URL.Query().Get("utm_source"); q != "" && source == "direct" {
-			source = "other"
-		}
-		s.setCookie(w, "vid", id, 365*24*time.Hour)
-		s.setCookie(w, "fs", source, 365*24*time.Hour)
-	} else {
-		id = vid.Value
-		source = "unknown"
-		if fs != nil {
-			source = fs.Value
+	if isTestTraffic(r) {
+		kind = growth.KindTest
+	}
+	var vid, vs string
+	if c, err := r.Cookie("vid"); err == nil {
+		vid = c.Value
+	}
+	if c, err := r.Cookie("vs"); err == nil {
+		vs = c.Value
+	}
+	now := s.now()
+	v, err := s.Tracker.Begin(r.Context(), growth.BeginInput{VisitorID: vid, SessionID: vs, Referer: r.Referer(), SelfHost: r.Host,
+		UTMSource: r.URL.Query().Get("utm_source"), Kind: kind, Path: r.URL.Path, Now: now})
+	if err != nil {
+		s.log.Error("방문 기록 실패", "err", err.Error())
+		return growth.Visit{}, false
+	}
+	if v.NewVisitor {
+		s.setCookie(w, "vid", v.VisitorID, 365*24*time.Hour)
+	}
+	s.setCookie(w, "vs", v.SessionID, growth.SessionIdle)
+	if recordView {
+		if err := s.Tracker.PageView(r.Context(), v, r.URL.Path, pageKind, pagePath, now); err != nil {
+			s.log.Error("조회 기록 실패", "err", err.Error())
 		}
 	}
-	if record {
-		if _, err := r.Cookie("vs"); err != nil {
-			s.setCookie(w, "vs", "1", 30*time.Minute)
-			s.DB.ExecContext(r.Context(), `INSERT INTO visits (visitor_id, first_source, page_path, created_at) VALUES ($1,$2,$3,$4)`,
-				id, source, r.URL.Path, s.now())
-		}
-	}
-	return id, source
+	return v, true
+}
+
+// isTestTraffic 은 시험 트래픽 표시(헤더, utm_medium=test, UA)를 확인한다. 테스트 방문은 통계와 수익 실험에서 제외한다.
+func isTestTraffic(r *http.Request) bool {
+	return r.Header.Get("X-Test-Traffic") == "1" || r.URL.Query().Get("utm_medium") == "test" || strings.Contains(r.UserAgent(), "SearchProxyTest")
 }
 
 func (s *Server) setCookie(w http.ResponseWriter, name, val string, age time.Duration) {

@@ -1,0 +1,35 @@
+{{define "content"}}
+{{$a := .Admin}}{{$d := .Data}}
+<h1>판매 조건 등록</h1>
+<form method="get" action="/admin/offers/new" class="cond grid">
+  <label>1. 상품군 <select name="category_id" onchange="" required><option value="">선택</option>{{range $d.Categories}}<option value="{{.ID}}"{{if $d.Category}}{{if eq .ID $d.Category.ID}} selected{{end}}{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <label>2. 판매처 <select name="seller_id"><option value="">선택</option>{{range $d.Sellers}}<option value="{{.ID}}"{{if eq .ID $d.SellerID}} selected{{end}}>{{.Name}} ({{.Domain}})</option>{{end}}</select></label>
+  <button type="submit">선택 반영</button>
+</form>
+<p class="meta">상품군을 고르면 속성 입력 칸이, 판매처를 고르면 그 판매처의 유효한 배송 정책만 아래 목록에 나타납니다.</p>
+{{if $d.Category}}
+<form method="post" action="/admin/offers" class="cond grid">
+  <input type="hidden" name="csrf" value="{{$a.CSRF}}"><input type="hidden" name="category_id" value="{{$d.Category.ID}}">
+  <label>상품명 <input name="product_name" required></label>
+  <label>규격 이름 <input name="variant_label" required></label>
+  {{range $d.Attrs}}
+  <label>{{.Name}} ({{.Code}}){{if .Required}} *{{end}}
+    {{if eq (printf "%s" .DataType) "enum"}}<select name="attr_{{.Code}}"><option value="">선택</option>{{range .EnumValues}}<option>{{.}}</option>{{end}}</select>
+    {{else}}<input name="attr_{{.Code}}"{{if .Required}} required{{end}}>{{end}}
+    {{if .AllowedUnits}}<select name="attr_unit_{{.Code}}">{{range .AllowedUnits}}<option>{{.}}</option>{{end}}</select>{{end}}
+  </label>
+  {{end}}
+  <label>판매처 <select name="seller_id" required>{{range $d.Sellers}}<option value="{{.ID}}"{{if eq .ID $d.SellerID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <label>원천 <select name="source_license_id" required>{{range $d.Licenses}}<option value="{{.ID}}">{{.Name}}{{if .AllowStore}}{{else}} (저장 불가){{end}}</option>{{end}}</select></label>
+  <label>배송 정책 <select name="shipping_policy_id"><option value="">없음(배송비 미확인)</option>{{range $d.Policies}}<option value="{{.ID}}">{{.Name}} (v{{.Version}})</option>{{end}}</select></label>
+  <label>게시물 ID <input name="external_listing_id"></label>
+  <label>옵션 ID <input name="external_option_id"></label>
+  <label>구매 URL(https) <input name="url" type="url" required></label>
+  <label>가격(원) <input name="price" type="number" min="1" required></label>
+  <label>재고(비움=제한 없음) <input name="stock" type="number" min="0"></label>
+  {{range $d.CostKinds}}<label>{{.Label}}(비움=미확인) <input name="cost_{{.Kind}}" type="number" min="0"></label>{{end}}
+  <label>연결할 질문 <select name="page_id"><option value="">연결 안 함</option>{{range $d.Pages}}<option value="{{.ID}}">{{.Path}}</option>{{end}}</select></label>
+  <button type="submit">등록</button>
+</form>
+{{end}}
+{{end}}

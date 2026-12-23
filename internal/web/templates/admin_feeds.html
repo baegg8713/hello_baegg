@@ -1,0 +1,25 @@
+{{define "content"}}
+{{$a := .Admin}}{{$d := .Data}}
+<h1>상품 피드</h1>
+<p class="meta">외부 데이터는 기존 상품·판매 조건에 직접 저장되지 않고 검증 → 상품 매칭 → 변경 비교 → 반영 단계를 거칩니다. 같은 배치를 다시 받아도 한 번만 처리하며, 불완전하거나 실패한 목록은 판매 종료로 처리하지 않습니다.
+{{if $d.Review}} <a class="button" href="/admin/feeds/review">검토 대기 {{$d.Review}}건</a>{{end}}</p>
+<table class="admin"><thead><tr><th>ID</th><th>이름</th><th>종류</th><th>판매처</th><th>원천 권한</th><th>자동 등록</th><th>연결된 판매 조건</th><th>상태</th><th>가져오기</th></tr></thead><tbody>
+{{range $d.Sources}}<tr><td>{{.ID}}</td><td>{{.Name}}</td><td>{{.Kind}}</td><td>{{.Seller}}</td><td>{{.License}}</td><td>{{if .AutoCreate}}예{{end}}</td><td>{{.Linked}}</td><td>{{if .Active}}사용{{else}}중지{{end}}</td>
+<td>{{if $a.CanWrite}}<form method="post" action="/admin/feeds/sources/{{.ID}}/upload" enctype="multipart/form-data" class="inline"><input type="hidden" name="csrf" value="{{$a.CSRF}}">
+<select name="kind"><option value="delta">변경분</option><option value="full">전체 목록</option></select> <label><input type="checkbox" name="complete"> 끝까지 수신됨</label> <input type="file" name="file" accept=".csv" required><button>처리</button></form>
+<form method="post" action="/admin/feeds/sources/{{.ID}}/active" class="inline"><input type="hidden" name="csrf" value="{{$a.CSRF}}">{{if .Active}}<button name="action" value="disable">중지</button>{{else}}<button name="action" value="enable">사용</button>{{end}}</form>{{end}}</td></tr>
+{{else}}<tr><td colspan="9">원천이 없습니다.</td></tr>{{end}}</tbody></table>
+{{if $a.CanWrite}}
+<h2>원천 등록</h2>
+<form method="post" action="/admin/feeds/sources" class="cond grid"><input type="hidden" name="csrf" value="{{$a.CSRF}}">
+<label>이름 <input name="name" required></label><label>종류 <select name="kind"><option>csv</option><option>json</option><option>api</option><option>manual</option></select></label>
+<label>판매처 <select name="seller_id">{{range $d.Sellers}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+<label>원천 권한 <select name="license_id">{{range $d.Licenses}}<option value="{{.ID}}">{{.Name}}{{if not .AllowStore}} (저장 불가){{end}}</option>{{end}}</select></label>
+<label>기본 배송 정책 ID(판매처 소유) <input name="shipping_policy_id" type="number"></label>
+<label><input type="checkbox" name="auto_create"> 일치하는 상품이 없으면 자동 등록</label><button>등록</button></form>
+<p class="meta">CSV 열: listing_id, option_id, op(upsert|delete), observed_at, category, brand, product_name, model, gtin, variant_label, url, price, stock, attrs("코드=값 단위;..."), costs("종류=금액;..." 금액 비움=미확인), shipping_policy_id</p>
+{{end}}
+<h2>최근 배치</h2>
+<table class="admin"><thead><tr><th>ID</th><th>원천</th><th>종류</th><th>상태</th><th>수신</th><th>결과</th><th>메모</th></tr></thead><tbody>
+{{range $d.Batches}}<tr><td>{{.ID}}</td><td>{{.SourceID}}</td><td>{{.Kind}}{{if .Complete}} (완전){{end}}</td><td>{{.Status}}</td><td>{{kst .ReceivedAt}}</td><td><code>{{printf "%s" .Stats}}</code></td><td>{{.Error}}</td></tr>{{else}}<tr><td colspan="7">배치가 없습니다.</td></tr>{{end}}</tbody></table>
+{{end}}

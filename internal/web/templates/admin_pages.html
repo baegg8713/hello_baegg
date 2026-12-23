@@ -1,0 +1,10 @@
+{{define "content"}}
+{{$a := .Admin}}
+<h1>질문</h1>
+<p><a class="button" href="/admin/pages/new">질문 만들기</a></p>
+<table class="admin"><thead><tr><th>ID</th><th>경로</th><th>질문</th><th>계산 방식</th><th>선택</th><th>상태</th><th>버전</th><th>동작</th></tr></thead><tbody>
+{{range .Data.Pages}}<tr><td>{{.ID}}</td><td>{{.Path}}</td><td>{{.Question}}</td><td>{{.Calculator}}</td><td>{{.Selection}}</td><td>{{if .Published}}공개{{else}}비공개{{end}}</td><td>{{.Version}} · {{kstDate .Lastmod}}</td>
+<td><a href="/admin/pages/{{.ID}}">편집</a> <a href="/admin/pages/{{.ID}}?preview=1">미리보기</a> {{if .Published}}<a href="/compare/{{.Path}}">공개 화면</a>{{end}}
+{{if $a.CanWrite}}<form method="post" action="/admin/pages/{{.ID}}/publish" class="inline"><input type="hidden" name="csrf" value="{{$a.CSRF}}">{{if .Published}}<button name="action" value="unpublish">비공개로</button>{{else}}<button name="action" value="publish">발행</button>{{end}}</form>{{end}}</td></tr>{{end}}
+</tbody></table>
+{{end}}

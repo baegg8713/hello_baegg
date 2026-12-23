@@ -1,6 +1,6 @@
 {{define "content"}}
 {{$d := .Data}}
-<h1>{{$d.Page.Question}}</h1>
+<h1>{{$d.Title}}</h1>
 
 <p class="notice">{{$d.Disclosure}}</p>
 
@@ -14,18 +14,20 @@
   <h2 id="f-h">조건</h2>
   {{if $d.FormError}}<p class="error" role="alert">{{$d.FormError}}</p>{{end}}
   <form method="get" action="/compare/{{$d.Page.Path}}" class="cond">
-    {{if eq $d.Mode "water_min"}}
-      <label>최소 용량(L) <input type="number" name="min_l" min="1" max="1000" value="{{$d.Input.MinL}}" inputmode="numeric"></label>
-      <label>총액 상한(원, 선택) <input type="number" name="max_won" min="1" value="{{$d.BudgetValue}}" inputmode="numeric"></label>
-    {{else if eq $d.Mode "water_small"}}
-      <label>최소 병 수 <input type="number" name="bottles" min="1" value="{{$d.Input.Bottles}}" inputmode="numeric"></label>
-      <label>총액 상한(원, 선택) <input type="number" name="max_won" min="1" value="{{$d.BudgetValue}}" inputmode="numeric"></label>
-    {{else if eq $d.Mode "water_budget"}}
-      <label>예산(원) <input type="number" name="budget_won" min="1" value="{{$d.BudgetValue}}" inputmode="numeric"></label>
+    {{range $d.Fields}}
+      {{if eq .Kind "select"}}
+      <label>{{.Label}}{{if .Optional}} (선택){{end}}
+        <select name="{{.Param}}"><option value=""{{if not .Value}} selected{{end}}>선택 안 함</option>
+        {{$v := .Value}}{{range .Options}}<option value="{{.}}"{{if eq . $v}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+      {{else if eq .Kind "text"}}
+      <label>{{.Label}}{{if .Optional}} (선택){{end}} <input type="text" name="{{.Param}}" value="{{.Value}}" maxlength="30"></label>
+      {{else}}
+      <label>{{.Label}}{{if .Optional}} (선택){{end}} <input type="number" name="{{.Param}}" min="{{.Min}}" max="{{.Max}}" value="{{.Value}}" inputmode="numeric"></label>
+      {{end}}
     {{else}}
-      <p>이 질문은 지정 모델 기준이며 입력할 조건이 없습니다.</p>
+      <p>이 질문은 입력할 조건이 없습니다.</p>
     {{end}}
-    {{if or (eq $d.Mode "water_min") (eq $d.Mode "water_small") (eq $d.Mode "water_budget")}}<button type="submit">다시 계산</button>{{end}}
+    {{if $d.Fields}}<button type="submit">다시 계산</button>{{end}}
   </form>
   {{if $d.Presets}}<p class="presets">{{range $d.Presets}}<a href="{{.URL}}">{{.Label}}</a> {{end}}</p>{{end}}
 </section>
@@ -35,26 +37,31 @@
   {{if $d.NoResult}}
     <p class="empty">조건을 만족하는 결과가 없습니다. 제외 사유는 아래에 표시합니다.</p>
   {{end}}
+  {{if $d.Truncated}}<p class="meta">조건이 넓어 일부 후보를 줄여 계산했습니다.</p>{{end}}
   {{range $d.Rows}}
+  {{$combo := .Combo}}
   <table class="rank">
-    <caption>{{.Rank}}위 · 결제 총액 {{won .Total}}{{if .UnitPerL}} · {{comma .UnitPerL}}원/L{{end}}{{if .TotalML}} · 총 {{liters .TotalML}}{{end}}{{if gt (len .Lines) 1}} · 여러 판매처 조합{{end}}</caption>
-    <thead><tr><th scope="col">판매처</th><th scope="col">수량</th><th scope="col">상품 금액</th><th scope="col">배송비</th><th scope="col">필수 옵션비</th>{{if $d.Page.IsAppliance}}<th scope="col">설치비</th><th scope="col">수거비</th>{{end}}<th scope="col">소계</th><th scope="col">구매</th></tr></thead>
+    <caption>{{$combo.Rank}}위 · 결제 총액 {{won $combo.Total}}{{if .UnitPrice}} · {{$d.MetricUnit}}당 {{.UnitPrice}}{{end}}{{if .Metric}} · 총 {{.Metric}}{{end}}{{if .Multi}} · 여러 판매처 조합{{end}}</caption>
+    <thead><tr><th scope="col">판매처</th><th scope="col">수량</th><th scope="col">상품 금액</th>{{range $d.CostKinds}}<th scope="col">{{kindLabel .}}</th>{{end}}<th scope="col">소계</th><th scope="col">구매</th></tr></thead>
+    {{range $combo.Orders}}
+    {{$order := .}}
     <tbody>
     {{range .Lines}}
     <tr>
-      <th scope="row" data-label="판매처">{{.Seller}}<br><small>{{.Name}}</small></th>
-      <td data-label="수량">{{if $d.Page.IsAppliance}}1대{{else}}{{.Bundles}}묶음 ({{liters .ML}}){{end}}</td>
+      <th scope="row" data-label="판매처">{{$order.Seller}}<br><small>{{.Name}}</small></th>
+      <td data-label="수량">{{.Units}}개</td>
       <td data-label="상품 금액">{{won .Goods}}</td>
-      <td data-label="배송비">{{won .Shipping}}</td>
-      <td data-label="필수 옵션비">{{won .Option}}</td>
-      {{if $d.Page.IsAppliance}}<td data-label="설치비">{{won .Install}}</td><td data-label="수거비">{{won .Removal}}</td>{{end}}
-      <td data-label="소계"><strong>{{won .Total}}</strong></td>
-      <td data-label="구매"><a class="button" rel="nofollow sponsored noopener" href="/go/{{.OfferID}}?from={{$d.Page.Path}}">{{.Seller}}에서 구매</a></td>
+      {{$line := .}}{{range $d.CostKinds}}<td data-label="{{kindLabel .}}">{{won (costOf $line .)}}</td>{{end}}
+      <td data-label="소계"><strong>{{won (add64 .Goods .CostTotal)}}</strong></td>
+      <td data-label="구매"><a class="button" rel="nofollow sponsored noopener" href="{{index $d.Buy .OfferID}}">{{$order.Seller}}에서 구매</a></td>
     </tr>
     {{end}}
+    <tr class="shipping"><th scope="row" data-label="배송">{{$order.Seller}} 배송비{{if $order.Surcharge}} (지역 추가 {{won $order.Surcharge}} 포함){{end}}</th><td data-label="금액">{{won $order.Shipping}}</td><td data-label="주문 합계" colspan="{{add (len $d.CostKinds) 3}}">주문 합계 <strong>{{won $order.Total}}</strong></td></tr>
     </tbody>
+    {{end}}
   </table>
   {{end}}
+  {{if $d.ShowAd}}<aside class="ad" aria-label="광고"><p>광고 영역</p></aside>{{end}}
 </section>
 
 <section aria-labelledby="b-h">
@@ -72,7 +79,7 @@
     <form method="post" action="/api/price-reports" class="report">
       <label>판매 조건
         <select name="offer_id">
-        {{range $d.Rows}}{{range .Lines}}<option value="{{.OfferID}}">{{.Seller}} · {{.Name}}</option>{{end}}{{end}}
+        {{range $d.Rows}}{{range .Combo.Orders}}{{$o := .}}{{range .Lines}}<option value="{{.OfferID}}">{{$o.Seller}} · {{.Name}}</option>{{end}}{{end}}{{end}}
         </select>
       </label>
       <label>내용 <input type="text" name="message" maxlength="500"></label>

@@ -1,0 +1,17 @@
+{{define "content"}}
+{{$a := .Admin}}{{$d := .Data}}
+<h1>피드 검토 대기열</h1>
+<p class="meta">자동으로 같은 상품이라고 확정할 수 없는 항목입니다. 상품명이 비슷하다는 이유만으로는 확정하지 않습니다.</p>
+{{range $d.Result.Items}}
+<section class="conclusion">
+<h2>#{{.ID}} {{.Source}} · {{.ListingID}}{{if .OptionID}}/{{.OptionID}}{{end}}</h2>
+<p>{{.Item.ProductName}} {{.Item.VariantLabel}} · 제조사 {{.Item.Brand}} · 모델 {{.Item.Model}} · GTIN {{.Item.GTIN}} · {{won .Item.Price}}<br>사유: {{.MatchReason}}</p>
+{{if $a.CanWrite}}
+<form method="post" action="/admin/feeds/review/{{.ID}}/resolve" class="cond"><input type="hidden" name="csrf" value="{{$a.CSRF}}">
+<label>같은 상품으로 확정할 규격 <select name="variant_id"><option value="">선택</option>{{range .Cands}}<option value="{{.VariantID}}">{{.Name}} (#{{.VariantID}}, {{.Score}}점: {{.Reason}})</option>{{end}}</select></label>
+<button name="action" value="match">선택한 규격으로 확정</button> <button name="action" value="create">새 상품으로 등록</button> <button name="action" value="reject">거부</button></form>
+{{end}}
+</section>
+{{else}}<p>검토할 항목이 없습니다.</p>{{end}}
+{{template "pager" (pager $d.Result.Total $d.Result.Page $d.Result.PerPage $d.Query "/admin/feeds/review")}}
+{{end}}

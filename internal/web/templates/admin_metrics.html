@@ -1,0 +1,52 @@
+{{define "content"}}
+{{$a := .Admin}}{{$m := .Data}}{{$d := $m.D}}
+<h1>운영 지표</h1>
+<form method="get" action="/admin/dashboard" class="cond"><label>시작 <input type="date" name="from" value="{{$m.From}}"></label><label>끝 <input type="date" name="to" value="{{$m.To}}"></label><button>조회</button></form>
+<p class="meta">기간 {{$m.From}} ~ {{$m.To}}(KST) · CSV 내보내기:
+{{range $s := csvSections}}<a href="/admin/dashboard.csv?section={{$s}}&from={{$m.From}}&to={{$m.To}}">{{$s}}</a> {{end}}</p>
+{{range $m.Alerts}}<p class="alert {{.Level}}" role="alert">{{.Message}}</p>{{end}}
+
+<h2>상품 운영</h2>
+{{$p := $d.Product}}
+<table class="admin"><tbody>
+<tr><th>전체 상품 / 활성</th><td>{{$p.Products}} / {{$p.ActiveProducts}}</td><th>판매 조건</th><td>{{$p.Offers}} (판매 중 {{$p.ActiveOffers}} · 품절 {{$p.SoldOut}} · 중지 {{$p.Suspended}})</td></tr>
+<tr><th>만료된 판매 조건</th><td>{{$p.Expired}}</td><th>만료 임박(2시간)</th><td>{{$p.ExpiringSoon}}</td></tr>
+<tr><th>필수 정보 누락률</th><td>{{pct $p.MissingRate}} ({{$p.MissingInfo}} / {{$p.Reviewed}})</td><th>가격 오류 신고(기간)</th><td>{{$p.Reports}}건 · 미처리 {{$p.OpenReports}} · 평균 처리 {{f1 $p.AvgReportHours}}시간</td></tr>
+</tbody></table>
+<h3>질문별 유효 후보 수(기본 조건)</h3>
+<table class="admin"><thead><tr><th>경로</th><th>질문</th><th>유효 후보</th><th>순위 구성</th></tr></thead><tbody>
+{{range $m.Pages}}<tr><td>{{.Path}}</td><td>{{.Question}}</td><td>{{.Eligible}}</td><td>{{.Ranked}}</td></tr>{{end}}</tbody></table>
+<h3>상품군별 검수 시간</h3>
+<table class="admin"><thead><tr><th>상품군</th><th>검수 시간(초)</th></tr></thead><tbody>{{range $p.ReverifyByCategory}}<tr><td>{{.Key}}</td><td>{{.N}}</td></tr>{{else}}<tr><td colspan="2">기록이 없습니다.</td></tr>{{end}}</tbody></table>
+
+{{$s := $d.Service}}
+<h2>서비스 운영</h2>
+<p>방문(세션) {{$s.SessionsTotal}} · 판매처 이동 방문 {{$s.ClickerSessions}} · <strong>이동률 {{pct $s.ClickRate}}</strong> · 요청 {{$s.Requests}} · 5xx {{$s.Errors5xx}} · 4xx {{$s.Errors4xx}} · 평균 응답 {{f1 $s.AvgResponseMS}}ms · 캐시 적중률 {{pct $s.CacheHitRate}} ({{$s.CacheHits}} / {{add64 $s.CacheHits $s.CacheMisses}})</p>
+<div class="two">
+<table class="admin"><caption>일별 방문(세션)</caption><thead><tr><th>날짜</th><th>방문</th></tr></thead><tbody>{{range $s.SessionsPerDay}}<tr><td>{{.Day}}</td><td>{{.N}}</td></tr>{{else}}<tr><td colspan="2">없음</td></tr>{{end}}</tbody></table>
+<table class="admin"><caption>주별 방문(세션)</caption><thead><tr><th>주(월요일)</th><th>방문</th></tr></thead><tbody>{{range $s.WeeklySessions}}<tr><td>{{.Key}}</td><td>{{.N}}</td></tr>{{else}}<tr><td colspan="2">없음</td></tr>{{end}}</tbody></table>
+</div>
+<table class="admin"><caption>유입 경로별 방문과 판매처 이동률</caption><thead><tr><th>경로</th><th>방문</th><th>이동한 방문</th><th>이동률</th></tr></thead><tbody>{{range $s.ClickRateBySource}}<tr><td>{{.Source}}</td><td>{{.Sessions}}</td><td>{{.Clickers}}</td><td>{{pct .Rate}}</td></tr>{{else}}<tr><td colspan="4">없음</td></tr>{{end}}</tbody></table>
+<table class="admin"><caption>질문별 조회·판매처 이동</caption><thead><tr><th>질문</th><th>조회</th><th>이동(클릭)</th><th>이동한 방문</th></tr></thead><tbody>{{range $s.Pages}}<tr><td>{{.Path}}</td><td>{{.Views}}</td><td>{{.Clicks}}</td><td>{{.Clickers}}</td></tr>{{else}}<tr><td colspan="4">없음</td></tr>{{end}}</tbody></table>
+<table class="admin"><caption>크롤러별 방문</caption><thead><tr><th>크롤러</th><th>방문 횟수</th></tr></thead><tbody>{{range $s.CrawlerByBot}}<tr><td>{{.Key}}</td><td>{{.N}}</td></tr>{{else}}<tr><td colspan="2">없음</td></tr>{{end}}</tbody></table>
+<table class="admin"><caption>라우트별 요청·오류·응답 시간</caption><thead><tr><th>라우트</th><th>요청</th><th>오류</th><th>평균(ms)</th><th>최대(ms)</th></tr></thead><tbody>{{range $s.ByRoute}}<tr><td>{{.Route}}</td><td>{{.Requests}}</td><td>{{.Errors}}</td><td>{{f1 .AvgMS}}</td><td>{{.MaxMS}}</td></tr>{{else}}<tr><td colspan="5">없음(지표는 1분 안팎 지연되어 반영됩니다)</td></tr>{{end}}</tbody></table>
+
+{{$r := $d.Revenue}}
+<h2>수익</h2>
+<p class="meta">제휴 수익은 승인된 수수료만 수익으로 보며, 대기·취소는 따로 표시합니다. 방문당 수익 = 수익 ÷ 비교 페이지를 본 방문(세션). 유지 비용 = 재확인 작업 시간 × 시간당 비용. 서버·데이터 고정비 {{won $r.ServerWon}}.</p>
+<table class="admin"><thead><tr><th>상품군</th><th>방문</th><th>광고</th><th>제휴 승인</th><th>제휴 대기</th><th>제휴 취소</th><th>승인 주문</th><th>수익</th><th>방문당 수익</th><th>유지 비용</th><th>예상 손익</th></tr></thead><tbody>
+{{range $r.Categories}}<tr><td>{{.Name}}</td><td>{{.Sessions}}</td><td>{{won .AdWon}}</td><td>{{won .AffApprovedWon}}</td><td>{{won .AffPendingWon}}</td><td>{{won .AffCanceledWon}}</td><td>{{.Orders}}</td><td>{{won .RevenueWon}}</td><td>{{f1 .RevenuePerVisit}}원</td><td>{{won .MaintenanceWon}}</td><td>{{won .ProfitWon}}</td></tr>{{end}}
+{{with $r.Total}}<tr><th>전체</th><td>{{.Sessions}}</td><td>{{won .AdWon}}</td><td>{{won .AffApprovedWon}}</td><td>{{won .AffPendingWon}}</td><td>{{won .AffCanceledWon}}</td><td>{{.Orders}}</td><td>{{won .RevenueWon}}</td><td>{{f1 .RevenuePerVisit}}원</td><td>{{won .MaintenanceWon}}</td><td>{{won .ProfitWon}}</td></tr>{{end}}
+</tbody></table>
+<p>서버·데이터 고정비 반영 순손익: <strong>{{won $r.NetProfitWon}}</strong></p>
+{{if $a.CanWrite}}
+<h3>광고 수익 등 항목 입력</h3>
+<form method="post" action="/admin/revenue" class="cond grid"><input type="hidden" name="csrf" value="{{$a.CSRF}}">
+<label>시작일 <input type="date" name="period_start" required></label><label>종료일 <input type="date" name="period_end" required></label>
+<label>종류 <select name="source"><option value="ad">광고</option><option value="other">기타</option></select></label>
+<label>금액(원) <input name="amount" required></label>
+<label>상태 <select name="status"><option value="confirmed">확정</option><option value="estimated">예상</option><option value="canceled">취소</option></select></label>
+<label>실험 그룹(구분 가능할 때만) <select name="experiment_group"><option value="">구분 불가</option><option value="none">광고 없음</option><option value="banner">배너</option></select></label>
+<label>메모 <input name="note"></label><button>저장</button></form>
+{{end}}
+{{end}}

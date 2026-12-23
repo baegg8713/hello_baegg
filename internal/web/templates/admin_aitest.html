@@ -1,0 +1,33 @@
+{{define "content"}}
+{{$a := .Admin}}{{$d := .Data}}{{$m := $d.Metrics}}
+<h1>AI 노출 시험</h1>
+<p class="meta">6~7주차에 사이트 이름을 뺀 질문을 여러 AI 서비스에서 새 대화로 반복 시험하고 결과를 기록합니다. 크롤러 방문, 답변 안 링크 인용, 사람의 방문, 주문은 따로 집계합니다. 기간 {{$d.From}} ~ {{$d.To}}</p>
+<form method="get" action="/admin/aitest" class="cond"><label>시작 <input type="date" name="from" value="{{$d.From}}"></label><label>끝 <input type="date" name="to" value="{{$d.To}}"></label><button>조회</button></form>
+<h2>지표</h2>
+<table class="admin"><tbody>
+<tr><th>AI 링크 포함률(유효 응답 중)</th><td>{{pct $m.Overall.LinkRate}} ({{$m.Overall.LinkIncluded}} / {{$m.Overall.Valid}}, 시험 {{$m.Overall.Runs}}건)</td></tr>
+<tr><th>AI 크롤러 방문(답변 인용과 다른 지표)</th><td>{{$m.AICrawlerHits}}회</td></tr>
+<tr><th>실제 AI 유입 방문(사람)</th><td>{{$m.AISessions}} · 판매처 이동 {{$m.AIClickers}} (이동률 {{pct $m.AIClickRate}})</td></tr>
+<tr><th>AI 유입 승인 주문 · 수익</th><td>{{$m.AIApprovedOrders}}건 · {{won $m.AIApprovedWon}}</td></tr>
+</tbody></table>
+<div class="two">
+<table class="admin"><caption>AI 서비스별</caption><thead><tr><th>서비스</th><th>시험</th><th>유효</th><th>링크 포함</th><th>포함률</th></tr></thead><tbody>{{range $m.ByService}}<tr><td>{{.Key}}</td><td>{{.Runs}}</td><td>{{.Valid}}</td><td>{{.LinkIncluded}}</td><td>{{pct .LinkRate}}</td></tr>{{else}}<tr><td colspan="5">기록 없음</td></tr>{{end}}</tbody></table>
+<table class="admin"><caption>상품군별</caption><thead><tr><th>상품군</th><th>시험</th><th>유효</th><th>링크 포함</th><th>포함률</th></tr></thead><tbody>{{range $m.ByCategory}}<tr><td>{{.Key}}</td><td>{{.Runs}}</td><td>{{.Valid}}</td><td>{{.LinkIncluded}}</td><td>{{pct .LinkRate}}</td></tr>{{else}}<tr><td colspan="5">기록 없음</td></tr>{{end}}</tbody></table>
+</div>
+<table class="admin"><caption>질문별</caption><thead><tr><th>질문</th><th>시험</th><th>유효</th><th>링크 포함</th><th>포함률</th></tr></thead><tbody>{{range $m.ByQuestion}}<tr><td>{{.Key}}</td><td>{{.Runs}}</td><td>{{.Valid}}</td><td>{{.LinkIncluded}}</td><td>{{pct .LinkRate}}</td></tr>{{else}}<tr><td colspan="5">기록 없음</td></tr>{{end}}</tbody></table>
+<table class="admin"><caption>AI 크롤러별 방문</caption><thead><tr><th>크롤러</th><th>방문</th></tr></thead><tbody>{{range $k, $v := $m.AICrawlerByBot}}<tr><td>{{$k}}</td><td>{{$v}}</td></tr>{{else}}<tr><td colspan="2">없음</td></tr>{{end}}</tbody></table>
+<h2>시험 질문</h2>
+<table class="admin"><thead><tr><th>ID</th><th>질문</th></tr></thead><tbody>{{range $d.Questions}}<tr><td>{{.ID}}</td><td>{{.Question}}</td></tr>{{end}}</tbody></table>
+{{if $a.CanWrite}}
+<form method="post" action="/admin/aitest/questions" class="cond"><input type="hidden" name="csrf" value="{{$a.CSRF}}"><label>질문(사이트 이름 제외) <input name="question" required size="50"></label>
+<label>상품군 <select name="category_id"><option value="">전체</option>{{range $d.Categories}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label><button>질문 등록</button></form>
+<h2>시험 결과 입력</h2>
+<form method="post" action="/admin/aitest/runs" class="cond grid"><input type="hidden" name="csrf" value="{{$a.CSRF}}">
+<label>질문 ID <input name="question_id" type="number" required></label><label>AI 서비스 <input name="service" required placeholder="ChatGPT"></label><label>날짜 <input name="run_date" type="date" required></label><label>회차 <input name="run_no" type="number" min="1" value="1"></label>
+<label><input type="checkbox" name="search_executed"> 검색 실행</label><label><input type="checkbox" name="success"> 응답 성공(시험 실패가 아님)</label><label><input type="checkbox" name="link_included"> 우리 링크 포함</label>
+<label>인용 URL(줄마다, 답변 순서대로) <textarea name="citations" rows="3"></textarea></label><label>비고 <input name="note"></label><button>저장</button></form>
+<h2>CSV 가져오기</h2>
+<p class="meta">열: question_id, service, run_date, run_no(선택), search_executed, success, link_included, citations(| 로 구분), note</p>
+<form method="post" action="/admin/aitest/import" enctype="multipart/form-data" class="cond"><input type="hidden" name="csrf" value="{{$a.CSRF}}"><label>파일 <input type="file" name="file" accept=".csv" required></label><button>가져오기</button></form>
+{{end}}
+{{end}}

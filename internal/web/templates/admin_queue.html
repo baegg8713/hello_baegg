@@ -16,7 +16,7 @@
 <h2>재확인 대상</h2>
 <table class="admin"><thead><tr><th>구분</th><th>ID</th><th>상품</th><th>판매처</th><th>가격</th><th>만료</th><th>빠른 재확인</th></tr></thead><tbody>
 {{range .Data.Rows}}
-<tr><td>{{.Reason}}</td><td><a href="/admin/offers/{{.ID}}">{{.ID}}</a></td><td>{{.Product}} {{.Variant}}</td><td>{{.Seller}}</td><td>{{won .Price}}</td><td>{{kst .Expires}}</td>
+<tr><td>{{.Reason}}</td><td><a href="/admin/offers/{{.ID}}">{{.ID}}</a></td><td>{{.Product}} {{.Variant}}</td><td>{{.Seller}}</td><td>{{won .Price}}</td><td>{{kst .ExpiresAt}}</td>
 <td>{{if $a.CanWrite}}<form method="post" action="/admin/offers/{{.ID}}/verify" class="inline">
 <input type="hidden" name="csrf" value="{{$a.CSRF}}"><input type="hidden" name="next" value="queue">
 <input name="price" type="number" min="1" placeholder="{{.Price}}" aria-label="가격"><input name="seconds" type="number" min="0" placeholder="초" aria-label="소요 시간(초)">

@@ -1,0 +1,45 @@
+{{define "content"}}
+{{$a := .Admin}}{{$d := .Data}}
+<h1>상품군과 속성</h1>
+<table class="admin"><thead><tr><th>ID</th><th>코드</th><th>이름</th><th>유형</th><th>필수 정책</th><th>가격 유효(초)</th><th>상태</th><th></th></tr></thead><tbody>
+{{range $d.Categories}}<tr><td>{{.ID}}</td><td>{{.Slug}}</td><td>{{.Name}}</td><td>{{.ProductType}}</td><td>{{join .RequiredPolicies ", "}}</td><td>{{.TTLSeconds}}</td><td>{{if .Active}}사용{{else}}비활성{{end}}</td>
+<td><a href="/admin/categories?edit={{.ID}}">수정·속성</a>{{if $a.CanWrite}} <form method="post" action="/admin/categories/{{.ID}}/active" class="inline"><input type="hidden" name="csrf" value="{{$a.CSRF}}">{{if .Active}}<button name="action" value="disable">비활성화</button>{{else}}<button name="action" value="enable">활성화</button>{{end}}</form>{{end}}</td></tr>{{end}}
+</tbody></table>
+{{with $d.Edit}}
+<h2>상품군 수정: {{.Name}}</h2>
+{{if $a.CanWrite}}
+<form method="post" action="/admin/categories" class="cond grid"><input type="hidden" name="csrf" value="{{$a.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="slug" value="{{.Slug}}">
+<label>이름 <input name="name" value="{{.Name}}" required></label><label>가격 유효 시간(초) <input name="ttl_seconds" type="number" value="{{.TTLSeconds}}" min="60"></label>
+<label>상품 유형 <select name="product_type">{{$t := .ProductType}}{{range $x := $d.Types}}<option{{if eq $x $t}} selected{{end}}>{{$x}}</option>{{end}}</select></label>
+<label>필수 정책 <select name="required_policies" multiple size="2"><option value="shipping" selected>shipping</option><option value="installation"{{if contains .RequiredPolicies "installation"}} selected{{end}}>installation</option></select></label>
+<button>저장</button></form>
+<h3>이 상품군의 속성</h3>
+<form method="post" action="/admin/categories/{{.ID}}/attrs"><input type="hidden" name="csrf" value="{{$a.CSRF}}">
+<table class="admin"><thead><tr><th>연결</th><th>코드</th><th>이름</th><th>자료형</th><th>필수</th></tr></thead><tbody>
+{{range $d.Attrs}}{{$l := index $d.Linked .Code}}<tr><td><input type="checkbox" name="link_{{.Code}}"{{if $l.Code}} checked{{end}}></td><td>{{.Code}}</td><td>{{.Name}}</td><td>{{.DataType}}{{if .Dimension.Valid}} ({{.Dimension.String}}){{end}}</td><td><input type="checkbox" name="required_{{.Code}}"{{if $l.Required}} checked{{end}}></td></tr>{{end}}
+</tbody></table><button>속성 연결 저장</button></form>
+{{end}}
+{{end}}
+{{if $a.CanWrite}}
+<h2>상품군 등록</h2>
+<form method="post" action="/admin/categories" class="cond grid"><input type="hidden" name="csrf" value="{{$a.CSRF}}">
+<label>코드(영문 소문자) <input name="slug" required></label><label>이름 <input name="name" required></label><label>가격 유효 시간(초) <input name="ttl_seconds" type="number" value="43200" min="60"></label>
+<label>상품 유형 <select name="product_type">{{range $d.Types}}<option>{{.}}</option>{{end}}</select></label>
+<label>필수 정책 <select name="required_policies" multiple size="2"><option value="shipping" selected>shipping</option><option value="installation">installation</option></select></label><button>등록</button></form>
+<h2>속성 정의 등록</h2>
+<p class="meta">새 속성은 코드 변경 없이 추가합니다. 숫자형은 단위 차원을 고르면 기본 단위가 정해지고, 값은 기본 단위 정수로 저장됩니다. 차원: {{join $d.Dimensions ", "}}</p>
+<form method="post" action="/admin/attributes" class="cond grid"><input type="hidden" name="csrf" value="{{$a.CSRF}}">
+<label>코드 <input name="code" required placeholder="storage_capacity"></label><label>이름 <input name="name" required></label>
+<label>자료형 <select name="data_type"><option>int</option><option>decimal</option><option>string</option><option>bool</option><option>enum</option><option>date</option></select></label>
+<label>단위 차원(숫자형) <input name="dimension" list="dims"></label><datalist id="dims">{{range $d.Dimensions}}<option>{{.}}</option>{{end}}</datalist>
+<label>허용 단위(쉼표) <input name="allowed_units" placeholder="GB,TB"></label><label>소수 자릿수(decimal) <input name="decimal_scale" type="number" min="0" max="9" value="0"></label>
+<label>최소값(기본 단위) <input name="min_value" type="number"></label><label>최대값(기본 단위) <input name="max_value" type="number"></label>
+<label>선택 가능 값(enum, 쉼표) <input name="enum_values"></label><label>설명 <input name="description"></label>
+<label><input type="checkbox" name="searchable"> 검색 가능</label><label><input type="checkbox" name="comparable"> 비교 가능</label><label><input type="checkbox" name="sortable"> 정렬 가능</label>
+<button>속성 정의 저장</button></form>
+{{end}}
+<h2>전체 속성 정의</h2>
+<table class="admin"><thead><tr><th>코드</th><th>이름</th><th>자료형</th><th>차원</th><th>허용 단위</th><th>범위(기본 단위)</th><th>선택값</th></tr></thead><tbody>
+{{range $d.Attrs}}<tr><td>{{.Code}}</td><td>{{.Name}}</td><td>{{.DataType}}</td><td>{{.Dimension.String}}</td><td>{{join .AllowedUnits ", "}}</td><td>{{nullInt .MinValue}} ~ {{nullInt .MaxValue}}</td><td>{{join .EnumValues ", "}}</td></tr>{{end}}
+</tbody></table>
+{{end}}

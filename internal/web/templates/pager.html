@@ -1,0 +1,5 @@
+{{define "pager"}}<nav class="pager" aria-label="페이지 이동">
+  <span>전체 {{.Total}}건 · {{.Page}} / {{.Pages}} 쪽</span>
+  {{if .HasPrev}}<a href="{{.Link (add .Page -1)}}" rel="prev">이전</a>{{end}}
+  {{if .HasNext}}<a href="{{.Link (add .Page 1)}}" rel="next">다음</a>{{end}}
+</nav>{{end}}

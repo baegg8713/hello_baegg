@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
+	"searchproxy/internal/core"
+	"searchproxy/internal/offer"
 	"searchproxy/internal/pages"
 )
 
@@ -33,7 +33,7 @@ func (s *Server) alerts(ctx context.Context) ([]alert, error) {
 		if err != nil {
 			continue
 		}
-		v, err := pages.Evaluate(ctx, s.DB, p, in, now)
+		v, err := s.Engine.Evaluate(ctx, s.DB, p, in, now)
 		if err != nil {
 			continue
 		}
@@ -41,12 +41,7 @@ func (s *Server) alerts(ctx context.Context) ([]alert, error) {
 			out = append(out, alert{"error", fmt.Sprintf("'%s' 의 유효 후보가 %d개입니다(1개 이하).", p.Question, v.Result.Eligible)})
 		}
 	}
-	var active, expired int
-	err = s.DB.QueryRowxContext(ctx, `
-SELECT count(*), count(*) FILTER (WHERE o.verified_at + make_interval(secs => LEAST(c.ttl_seconds, l.ttl_seconds)) <= $1)
-FROM offers o JOIN variants v ON v.id = o.variant_id JOIN products p ON p.id = v.product_id
-JOIN categories c ON c.id = p.category_id JOIN source_licenses l ON l.id = o.source_license_id
-WHERE o.status = 'active'`, now).Scan(&active, &expired)
+	active, expired, err := offer.ExpiryStats(ctx, s.DB, now)
 	if err != nil {
 		return nil, err
 	}
@@ -75,9 +70,8 @@ WHERE o.status = 'active'`, now).Scan(&active, &expired)
 }
 
 type queueRow struct {
-	offerListRow
-	Priority int    `db:"prio"`
-	Reason   string `db:"-"`
+	offer.QueueRow
+	Reason string
 }
 
 type reportRow struct {
@@ -98,9 +92,7 @@ type queueData struct {
 func (s *Server) adminQueue(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	var d queueData
-	err := s.DB.SelectContext(r.Context(), &d.Rows, `
-SELECT * FROM (SELECT x.*, CASE WHEN x.open_reports > 0 THEN 1 WHEN x.expires_at <= $1 THEN 2 WHEN x.expires_at <= $1 + interval '2 hours' THEN 3 ELSE 0 END AS prio
-FROM (`+offerListSQL+`WHERE o.status <> 'suspended') x) y WHERE prio > 0 ORDER BY prio, expires_at, id`, now)
+	rows, err := offer.ReverifyQueue(r.Context(), s.DB, now, 2*time.Hour)
 	if err == nil {
 		err = s.DB.SelectContext(r.Context(), &d.Reports, `
 SELECT r.id, r.offer_id, r.message, r.created_at, p.name AS product, s.name AS seller
@@ -112,22 +104,24 @@ WHERE r.status = 'open' ORDER BY r.created_at`)
 		s.serverError(w, r, err)
 		return
 	}
-	for i := range d.Rows {
-		switch d.Rows[i].Priority {
+	for _, x := range rows {
+		qr := queueRow{QueueRow: x}
+		switch x.Priority {
 		case 1:
-			d.Rows[i].Reason = "신고"
+			qr.Reason = "신고"
 		case 2:
-			d.Rows[i].Reason = "만료"
+			qr.Reason = "만료"
 		case 3:
-			d.Rows[i].Reason = "만료 임박"
+			qr.Reason = "만료 임박"
 		}
+		d.Rows = append(d.Rows, qr)
 	}
 	s.adminRender(w, r, http.StatusOK, "admin_queue.html", "재확인 대기열", d)
 }
 
 // adminResolveReport 는 신고를 처리 완료 또는 기각으로 닫고 소요 시간을 기록한다.
 func (s *Server) adminResolveReport(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	id, err := pathID(r, "id")
 	if err != nil {
 		s.errorPage(w, r, http.StatusNotFound, "신고가 없습니다")
 		return
@@ -160,7 +154,7 @@ type weekCat struct {
 	Week, Category                      string
 	Reverify, Seconds                   int
 	VisitsSearch, VisitsAI, VisitsOther int
-	Clicks, ClickVisitors               int
+	Clicks, ClickSessions               int
 	ClicksSearchAI                      int
 	MaintenanceWon                      int64
 }
@@ -216,12 +210,14 @@ func (s *Server) buildReport(ctx context.Context, weeks int) (reportData, error)
 	type vs struct {
 		Wk  time.Time `db:"wk"`
 		Cat string    `db:"cat"`
-		Src string    `db:"first_source"`
+		Src string    `db:"source"`
 		N   int       `db:"n"`
 	}
 	var vss []vs
-	if err := s.DB.SelectContext(ctx, &vss, `SELECT date_trunc('week', created_at, 'Asia/Seoul') AS wk, split_part(page_path,'/',3) AS cat, first_source, count(*) AS n
-		FROM visits WHERE created_at >= $1 AND page_path LIKE '/compare/%' GROUP BY 1,2,3`, since); err != nil {
+	// 사람 방문(세션) 중 비교 페이지를 본 방문을 이번 방문의 유입 경로별로 센다.
+	if err := s.DB.SelectContext(ctx, &vss, `SELECT date_trunc('week', pv.created_at, 'Asia/Seoul') AS wk, split_part(pv.page_path,'/',1) AS cat, ss.source, count(DISTINCT pv.session_id) AS n
+		FROM page_views pv JOIN visit_sessions ss ON ss.id = pv.session_id
+		WHERE pv.created_at >= $1 AND pv.page_kind = 'compare' AND ss.kind = 'human' GROUP BY 1,2,3`, since); err != nil {
 		return d, err
 	}
 	for _, x := range vss {
@@ -238,19 +234,19 @@ func (s *Server) buildReport(ctx context.Context, weeks int) (reportData, error)
 	type ck struct {
 		Wk  time.Time `db:"wk"`
 		Cat string    `db:"cat"`
-		Src string    `db:"first_source"`
+		Src string    `db:"visit_source"`
 		N   int       `db:"n"`
 		V   int       `db:"v"`
 	}
 	var cks []ck
-	if err := s.DB.SelectContext(ctx, &cks, `SELECT date_trunc('week', created_at, 'Asia/Seoul') AS wk, split_part(page_path,'/',1) AS cat, first_source, count(*) AS n, count(DISTINCT visitor_id) AS v
+	if err := s.DB.SelectContext(ctx, &cks, `SELECT date_trunc('week', created_at, 'Asia/Seoul') AS wk, split_part(page_path,'/',1) AS cat, visit_source, count(*) AS n, count(DISTINCT session_id) AS v
 		FROM outbound_clicks WHERE created_at >= $1 GROUP BY 1,2,3`, since); err != nil {
 		return d, err
 	}
 	for _, x := range cks {
 		g := get(x.Wk, x.Cat)
 		g.Clicks += x.N
-		g.ClickVisitors += x.V
+		g.ClickSessions += x.V
 		if x.Src == "search" || x.Src == "ai" {
 			g.ClicksSearchAI += x.V
 		}
@@ -281,4 +277,38 @@ func (s *Server) buildReport(ctx context.Context, weeks int) (reportData, error)
 		return d.Rows[i].Category < d.Rows[j].Category
 	})
 	return d, nil
+}
+
+var _ = core.ErrNotFound
+
+func (s *Server) pagesSummary(r *http.Request, d *dashboardData) error {
+	ps, err := pages.ListPages(r.Context(), s.DB, false)
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		d.Pages = append(d.Pages, pagesRow{p.ID, p.Path, p.Question, p.Published, p.Version})
+	}
+	return nil
+}
+
+// publishedPages 는 공개 질문별 기본 조건의 유효 후보 수와 순위 수를 계산한다.
+func (s *Server) publishedPages(r *http.Request) ([]pageCand, error) {
+	ps, err := pages.ListPages(r.Context(), s.DB, true)
+	if err != nil {
+		return nil, err
+	}
+	var out []pageCand
+	for _, p := range ps {
+		in, err := pages.DefaultInput(p)
+		if err != nil {
+			continue
+		}
+		v, err := s.Engine.Evaluate(r.Context(), s.DB, p, in, s.now())
+		if err != nil {
+			continue
+		}
+		out = append(out, pageCand{Path: p.Path, Question: p.Question, Eligible: v.Result.Eligible, Ranked: len(v.Result.Ranked)})
+	}
+	return out, nil
 }

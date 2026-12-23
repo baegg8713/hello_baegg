@@ -1,0 +1,12 @@
+{{define "content"}}
+{{$d := .Data}}
+<h1>변경 이력</h1>
+<form method="get" action="/admin/audit" class="cond">
+  <label>대상 <input name="entity" value="{{$d.Entity}}" placeholder="offer, license, page..."></label>
+  <label>대상 ID <input name="id" type="number" value="{{if $d.ID}}{{$d.ID}}{{end}}"></label>
+  <label>동작 접두사 <input name="action" value="{{$d.Action}}" placeholder="offer."></label><button>조회</button></form>
+<table class="admin"><thead><tr><th>시각</th><th>운영자</th><th>동작</th><th>대상</th><th>변경 전</th><th>변경 후</th></tr></thead><tbody>
+{{range $d.Result.Items}}<tr><td>{{kst .CreatedAt}}</td><td>{{.Admin.String}}</td><td>{{.Action}}</td><td>{{.Entity}} #{{nullInt .EntityID}}</td><td><code>{{printf "%s" .Before}}</code></td><td><code>{{printf "%s" .After}}</code></td></tr>{{else}}<tr><td colspan="6">이력이 없습니다.</td></tr>{{end}}
+</tbody></table>
+{{template "pager" (pager $d.Result.Total $d.Result.Page $d.Result.PerPage $d.Query "/admin/audit")}}
+{{end}}

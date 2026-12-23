@@ -1,0 +1,25 @@
+{{define "content"}}
+{{$a := .Admin}}{{$d := .Data}}
+<h1>광고 실험</h1>
+<p class="{{if $d.AdsActive}}notice{{else}}alert warn{{end}}">{{if $d.AdsActive}}광고가 허용되어 있습니다(ADS_ACTIVE=1).{{else}}광고 서비스 승인 전이라 광고를 노출하지 않으며 실험을 시작할 수 없습니다(ADS_ACTIVE=0).{{end}} 그룹: 광고 없음 / 순위표 아래 배너 1개. 방문자는 실험 기간 동안 같은 그룹을 유지합니다.</p>
+<table class="admin"><thead><tr><th>ID</th><th>이름</th><th>상태</th><th>기간</th><th>범위</th><th>그룹별 최소 표본</th><th></th></tr></thead><tbody>
+{{range $d.Experiments}}<tr><td>{{.ID}}</td><td><a href="/admin/experiments?id={{.ID}}">{{.Name}}</a></td><td>{{.Status}}</td><td>{{kst .StartsAt}} ~ {{if .EndsAt.Valid}}{{kst .EndsAt.Time}}{{else}}종료 미정{{end}}</td><td>상품군 {{len .CategoryIDs}}개 · 질문 {{len .PagePaths}}개(0=전체)</td><td>{{.MinSample}}</td>
+<td>{{if $a.CanWrite}}<form method="post" action="/admin/experiments/{{.ID}}/state" class="inline"><input type="hidden" name="csrf" value="{{$a.CSRF}}">{{if eq .Status "running"}}<button name="action" value="stop">중지</button>{{else}}<button name="action" value="start">시작</button>{{end}}</form>{{end}}</td></tr>{{else}}<tr><td colspan="7">실험이 없습니다.</td></tr>{{end}}
+</tbody></table>
+{{with $d.Result}}
+<h2>결과: {{.Experiment.Name}}</h2>
+<p class="{{if .Hold}}alert warn{{else}}notice{{end}}"><strong>{{.Verdict}}</strong></p>
+<table class="admin"><thead><tr><th>그룹</th><th>방문(세션)</th><th>이동한 방문</th><th>이동률</th><th>승인 주문</th><th>대기 주문</th><th>제휴 수익</th><th>광고 수익</th><th>방문당 수익</th></tr></thead><tbody>
+{{range .Groups}}<tr><td>{{if eq .Group "none"}}광고 없음{{else}}배너{{end}}</td><td>{{.Sessions}}</td><td>{{.Clickers}}</td><td>{{pct .ClickRate}}</td><td>{{.ApprovedOrders}}</td><td>{{.PendingOrders}}</td><td>{{won .AffiliateWon}}</td><td>{{won .AdWon}}</td><td>{{f1 .RevenuePerSession}}원</td></tr>{{end}}
+</tbody></table>
+<p class="meta">그룹을 알 수 없는 주문 {{.UnattributedOrders}}건 · 그룹이 지정되지 않은 광고 수익 {{won .UnattributedAdWon}}</p>
+{{end}}
+{{if $a.CanWrite}}
+<h2>실험 만들기</h2>
+<form method="post" action="/admin/experiments" class="cond grid"><input type="hidden" name="csrf" value="{{$a.CSRF}}">
+<label>이름 <input name="name" required></label><label>시작 <input name="starts_at" type="datetime-local" required></label><label>종료(선택) <input name="ends_at" type="datetime-local"></label>
+<label>그룹별 최소 방문 수 <input name="min_sample" type="number" min="1" value="100"></label>
+<label>대상 상품군(비움=전체) <select name="category_ids" multiple size="3">{{range $d.Categories}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+<label>대상 질문 경로(쉼표, 비움=전체) <input name="page_paths"></label><button>초안 만들기</button></form>
+{{end}}
+{{end}}

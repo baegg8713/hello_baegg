@@ -28,7 +28,7 @@ func TestAppliancePages(t *testing.T) {
 		t.Fatalf("수거 포함 %v %v", sellers, totals)
 	}
 	// 수거비 미확인이면 수거 질문에서 제외되고 설치 질문에는 남는다.
-	e.db.MustExec(`UPDATE offers SET removal_fee = NULL WHERE id = $1`, e.ids.WasherOffers[0])
+	e.db.MustExec(`UPDATE offer_costs SET amount = NULL WHERE offer_id = $1 AND kind = 'removal'`, e.ids.WasherOffers[0])
 	e.srv.InvalidateCache()
 	rep = e.get("/compare/washer/replacement").Body.String()
 	totals, sellers = ranking(rep)
@@ -71,25 +71,54 @@ func TestSmallBottlesAndBudget(t *testing.T) {
 func TestPublishGating(t *testing.T) {
 	e := newEnv(t)
 	ck, csrf := e.login("ops", "correct-horse-battery")
+	hdr := map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf}
+	post := func(path, body string) resp { return e.do("POST", path, body, hdr, ck) }
 	pub := func(id int64, body string) resp {
-		return e.do("POST", "/api/admin/pages/"+strconv.FormatInt(id, 10)+"/publish", body,
-			map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf}, ck)
+		return post("/api/admin/pages/"+strconv.FormatInt(id, 10)+"/publish", body)
 	}
-	// 직렬 설치는 호환 근거와 키트 가격이 없으면 공개할 수 없다.
+	// 직렬 설치는 호환 근거와 판매처별 키트·작업 비용이 없으면 공개할 수 없다.
 	if r := pub(e.ids.PageStacking, `{}`); r.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("근거 없는 공개 %d %s", r.Code, r.Body.String())
 	}
 	if r := e.get("/compare/washer/stacking"); r.Code != 404 {
 		t.Fatal("공개되면 안 됨")
 	}
-	e.db.MustExec(`UPDATE compare_pages SET config = config || '{"kit_price": 25000, "work_fee": 15000, "stack_evidence": "제조사 호환표 2026-12"}' WHERE id = $1`, e.ids.PageStacking)
+	// 호환 근거는 근거 문구가 있어야 등록된다.
+	compat := "/api/admin/variants/" + strconv.FormatInt(e.ids.WasherVariant, 10) + "/compat"
+	if r := post(compat, `{"other_variant_id":`+strconv.FormatInt(e.ids.DryerVariant, 10)+`,"relation":"stack","evidence":"","confirmed_on":"2026-12-01"}`); r.Code != 400 {
+		t.Fatalf("근거 없는 호환 %d", r.Code)
+	}
+	if r := post(compat, `{"other_variant_id":`+strconv.FormatInt(e.ids.DryerVariant, 10)+`,"relation":"stack","evidence":"제조사 호환표 2026-12","confirmed_on":"2026-12-01"}`); r.Code != 200 {
+		t.Fatalf("호환 근거 %d %s", r.Code, r.Body.String())
+	}
+	// 호환 근거만 있고 키트 비용이 판매처에 없으면 여전히 후보가 없다(미확인은 무료가 아니다).
+	if r := pub(e.ids.PageStacking, `{}`); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("키트 비용 없는 공개 %d", r.Code)
+	}
+	// 판매처별 비용: A 는 키트 25,000 + 작업 15,000, B 는 키트만 확인(작업비 미확인)
+	a, b := e.ids.WasherOffers[0], e.ids.WasherOffers[1]
+	cost := func(id int64, body string) {
+		if r := post("/api/admin/offers/"+strconv.FormatInt(id, 10)+"/costs", body); r.Code != 200 {
+			t.Fatalf("비용 저장 %d %s", r.Code, r.Body.String())
+		}
+	}
+	cost(a, `{"kind":"kit","amount":25000}`)
+	cost(a, `{"kind":"extra_work","amount":15000}`)
+	cost(b, `{"kind":"kit","amount":10000}`)
 	if r := pub(e.ids.PageStacking, `{}`); r.Code != 200 {
 		t.Fatalf("공개 %d %s", r.Code, r.Body.String())
 	}
-	totals, sellers := ranking(e.get("/compare/washer/stacking").Body.String())
-	// A: 500,000 + 배송 3,000 + 설치 30,000 + 키트 25,000 + 작업 15,000 = 573,000
-	if sellers[0] != "가상몰 A" || totals[0] != "573,000" {
+	h := e.get("/compare/washer/stacking").Body.String()
+	totals, sellers := ranking(h)
+	// A: 500,000 + 배송 3,000 + 설치 30,000 + 키트 25,000 + 작업 15,000 = 573,000 (B 는 작업비 미확인으로 제외)
+	if len(sellers) != 1 || sellers[0] != "가상몰 A" || totals[0] != "573,000" || !strings.Contains(h, "추가 작업비 미확인") {
 		t.Fatalf("직렬 설치 %v %v", sellers, totals)
+	}
+	// B 의 작업비를 확인하면 판매처별로 다른 비용이 각각 적용된다: 520,000 + 0 + 20,000 + 10,000 + 5,000 = 555,000
+	cost(b, `{"kind":"extra_work","amount":5000}`)
+	totals, sellers = ranking(e.get("/compare/washer/stacking").Body.String())
+	if len(sellers) != 2 || sellers[0] != "가상몰 B" || totals[0] != "555,000" || totals[1] != "573,000" {
+		t.Fatalf("판매처별 비용 %v %v", sellers, totals)
 	}
 	// 비공개로 돌리면 사라진다(캐시 포함).
 	if r := pub(e.ids.PageStacking, `{"publish": false}`); r.Code != 200 {
@@ -99,7 +128,7 @@ func TestPublishGating(t *testing.T) {
 		t.Fatalf("비공개 후에도 접근 가능 %d", r.Code)
 	}
 	// 후보가 없으면 공개 불가
-	e.db.MustExec(`UPDATE offers SET status = 'suspended' WHERE variant_id = (SELECT variant_id FROM compare_page_variants WHERE page_id = $1 LIMIT 1)`, e.ids.PageInstalled)
+	e.db.MustExec(`UPDATE offers SET status = 'suspended' WHERE variant_id = $1`, e.ids.WasherVariant)
 	if r := pub(e.ids.PageInstalled, `{}`); r.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("후보 없는 공개 %d", r.Code)
 	}
@@ -166,9 +195,13 @@ func TestJSONLDMatchesBody(t *testing.T) {
 	e := newEnv(t)
 	// 두 판매처 조합이 1위가 되는 데이터: 12L 6,000 + 8L 4,500
 	e.db.MustExec(`UPDATE offers SET price = 6000 WHERE id = $1`, e.ids.OfferA)
-	e.db.MustExec(`UPDATE variants SET bundle_ml = 12000 WHERE id = (SELECT variant_id FROM offers WHERE id = $1)`, e.ids.OfferA)
+	setVolume := func(offerID, ml int64) {
+		e.db.MustExec(`UPDATE variant_attributes SET int_value = $2 WHERE attribute_id = (SELECT id FROM attribute_definitions WHERE code = 'pack_volume')
+			AND variant_id = (SELECT variant_id FROM offers WHERE id = $1)`, offerID, ml)
+	}
+	setVolume(e.ids.OfferA, 12000)
 	e.db.MustExec(`UPDATE shipping_policies SET per_order = 0 WHERE id = (SELECT shipping_policy_id FROM offers WHERE id = $1)`, e.ids.OfferA)
-	e.db.MustExec(`UPDATE variants SET bundle_ml = 8000 WHERE id = (SELECT variant_id FROM offers WHERE id = $1)`, e.ids.OfferB)
+	setVolume(e.ids.OfferB, 8000)
 	e.db.MustExec(`UPDATE offers SET price = 4500 WHERE id = $1`, e.ids.OfferB)
 	e.srv.InvalidateCache()
 	h := e.get(delivered + "?min_l=20").Body.String()
@@ -247,7 +280,7 @@ func TestOfferRegistration(t *testing.T) {
 		t.Fatalf("중복 %d", r.Code)
 	}
 	var n int
-	e.db.Get(&n, `SELECT count(*) FROM audit_logs WHERE action='offer.create'`)
+	e.db.Get(&n, `SELECT count(*) FROM audit_logs WHERE action='offer.create' AND entity_id = (SELECT max(id) FROM offers)`)
 	if n != 1 {
 		t.Fatalf("감사 로그 %d", n)
 	}
@@ -331,48 +364,6 @@ func TestQueueReportsAndAlerts(t *testing.T) {
 		if strings.Contains(a.Message, "크롤러") {
 			t.Fatal("최근 방문이 있으면 경고하지 않음")
 		}
-	}
-}
-
-func TestWeeklyReport(t *testing.T) {
-	e := newEnv(t)
-	ck, _ := e.login("ops", "correct-horse-battery")
-	ua := map[string]string{"User-Agent": "Mozilla/5.0", "Referer": "https://www.google.com/search?q=x"}
-	r := e.do("GET", delivered, "", ua)
-	var cookies []*http.Cookie
-	cookies = append(cookies, r.Result().Cookies()...)
-	e.do("GET", "/go/"+strconv.FormatInt(e.ids.OfferA, 10)+"?from=water/delivered-price", "", map[string]string{"User-Agent": "Mozilla/5.0"}, cookies...)
-	e.do("GET", delivered, "", map[string]string{"User-Agent": "Mozilla/5.0", "Referer": "https://claude.ai/"})
-	e.do("GET", delivered, "", map[string]string{"User-Agent": "OAI-SearchBot/1.0"})
-	e.db.MustExec(`INSERT INTO reverify_log (offer_id, admin_id, seconds, created_at) VALUES ($1, 1, 3600, $2)`, e.ids.OfferA, e.now)
-
-	d, err := e.srv.buildReport(context.Background(), 4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var water weekCat
-	for _, w := range d.Rows {
-		if w.Category == "water" {
-			water.VisitsSearch += w.VisitsSearch
-			water.VisitsAI += w.VisitsAI
-			water.Clicks += w.Clicks
-			water.ClicksSearchAI += w.ClicksSearchAI
-			water.Reverify += w.Reverify
-			water.MaintenanceWon += w.MaintenanceWon
-		}
-	}
-	if water.VisitsSearch != 1 || water.VisitsAI != 1 || water.Clicks != 1 || water.ClicksSearchAI != 1 || water.Reverify != 1 || water.MaintenanceWon != 15000 {
-		t.Fatalf("집계 %+v", water)
-	}
-	total := 0
-	for _, m := range d.Crawler {
-		total += m["search"]
-	}
-	if total != 1 {
-		t.Fatalf("크롤러 집계 %v", d.Crawler)
-	}
-	if h := e.get("/admin/report?weeks=4", ck); h.Code != 200 || !strings.Contains(h.Body.String(), "주간 보고서") {
-		t.Fatal("보고서 화면")
 	}
 }
 

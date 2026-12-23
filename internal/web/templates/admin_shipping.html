@@ -1,0 +1,47 @@
+{{define "policyForm"}}
+<form method="post" action="{{.Action}}" class="cond grid">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{if .NewPolicy}}<label>판매처 <select name="seller_id" required>{{$sid := .SellerID}}{{range .Sellers}}<option value="{{.ID}}"{{if eq .ID $sid}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}
+  <label>이름 <input name="name" required value="{{if .P}}{{.P.Name}}{{end}}"></label>
+  <label>주문당 고정비(비움=미확인) <input name="per_order" type="number" min="0" value="{{if .P}}{{ptr .P.PerOrder}}{{end}}"></label>
+  <label>수량(묶음)당(비움=미확인) <input name="per_unit" type="number" min="0" value="{{if .P}}{{ptr .P.PerUnit}}{{end}}"></label>
+  <label>상자당(비움=미확인, 상자 없음=0) <input name="per_box" type="number" min="0" value="{{if .P}}{{ptr .P.PerBox}}{{end}}"></label>
+  <label>상자당 수량(0=상자 요금 없음) <input name="bundles_per_box" type="number" min="0" value="{{if .P}}{{.P.BundlesPerBox}}{{else}}0{{end}}"></label>
+  <label>무게 단계당 요금 <input name="per_weight" type="number" min="0" value="{{if .P}}{{ptr .P.PerWeight}}{{end}}"></label>
+  <label>무게 단계(g, 0=없음) <input name="weight_step_g" type="number" min="0" value="{{if .P}}{{.P.WeightStepG}}{{else}}0{{end}}"></label>
+  <label>무료배송 기준 금액 <input name="free_over" type="number" min="1" value="{{if .P}}{{ptr .P.FreeOver}}{{end}}"></label>
+  <label><input type="checkbox" name="bundled"{{if .P}}{{if .P.Bundled}} checked{{end}}{{end}}> 묶음배송(같은 정책의 상품끼리 주문당 비용 공유)</label>
+  <label>적용 시작 <input name="valid_from" type="datetime-local"></label>
+  <label>적용 종료 <input name="valid_to" type="datetime-local"></label>
+  <label>근거 <input name="evidence" value="{{if .P}}{{.P.Evidence}}{{end}}"></label>
+  <label>지역 규칙(줄마다 "지역,y|n,추가배송비") <textarea name="regions" rows="3">{{.RegionText}}</textarea></label>
+  <button type="submit">저장</button>
+</form>
+{{end}}
+{{define "content"}}
+{{$a := .Admin}}{{$d := .Data}}
+<h1>배송 정책</h1>
+<form method="get" action="/admin/shipping" class="cond"><label>판매처 <select name="seller_id"><option value="">전체</option>{{range $d.Sellers}}<option value="{{.ID}}"{{if eq .ID $d.SellerID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label><button type="submit">조회</button></form>
+<table class="admin"><thead><tr><th>ID</th><th>판매처</th><th>이름</th><th>버전</th><th>주문당</th><th>수량당</th><th>상자당</th><th>무료배송 기준</th><th>묶음배송</th><th>상태</th></tr></thead><tbody>
+{{range $d.Policies}}<tr><td><a href="/admin/shipping?id={{.ID}}">{{.ID}}</a></td><td>{{index $d.Names .SellerID}}</td><td>{{.Name}}</td><td>v{{.Version}}</td>
+<td>{{if .PerOrder}}{{won (deref .PerOrder)}}{{else}}미확인{{end}}</td><td>{{if .PerUnit}}{{won (deref .PerUnit)}}{{else}}미확인{{end}}</td><td>{{if .PerBox}}{{won (deref .PerBox)}}{{else}}미확인{{end}}</td>
+<td>{{if .FreeOver}}{{won (deref .FreeOver)}} 이상{{end}}</td><td>{{if .Bundled}}예{{end}}</td><td>{{if .Active}}사용{{else}}중지{{end}}</td></tr>
+{{else}}<tr><td colspan="10">정책이 없습니다.</td></tr>{{end}}
+</tbody></table>
+{{with $d.Detail}}
+<h2>정책 #{{.ID}} {{.Name}} (v{{.Version}})</h2>
+<h3>버전 이력</h3>
+<table class="admin"><thead><tr><th>ID</th><th>버전</th><th>적용 시작</th><th>적용 종료</th><th>주문당</th><th>수량당</th><th>상자당</th><th>무게 단계당</th><th>무료 기준</th><th>근거</th></tr></thead><tbody>
+{{range $d.History}}<tr><td>{{.ID}}</td><td>v{{.Version}}</td><td>{{kst .ValidFrom}}</td><td>{{if .ValidTo}}{{kst .ValidTo}}{{else}}현재{{end}}</td><td>{{ptr .PerOrder}}</td><td>{{ptr .PerUnit}}</td><td>{{ptr .PerBox}}</td><td>{{ptr .PerWeight}}/{{.WeightStepG}}g</td><td>{{ptr .FreeOver}}</td><td>{{.Evidence}}</td></tr>{{end}}
+</tbody></table>
+{{if $a.CanWrite}}
+<h3>새 버전 만들기 (이전 버전은 이력으로 남습니다)</h3>
+{{template "policyForm" $d.FormVer}}
+<form method="post" action="/admin/shipping/{{.ID}}/active" class="inline"><input type="hidden" name="csrf" value="{{$a.CSRF}}">{{if .Active}}<button name="action" value="disable">정책 중지</button>{{else}}<button name="action" value="enable">정책 다시 사용</button>{{end}}</form>
+{{end}}
+{{end}}
+{{if $a.CanWrite}}
+<h2>새 정책 등록</h2>
+{{template "policyForm" $d.FormNew}}
+{{end}}
+{{end}}

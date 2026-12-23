@@ -29,6 +29,10 @@ func NewTestDB(t *testing.T) *sqlx.DB {
 	ctx := context.Background()
 	admin, err := Open(ctx, DSN())
 	if err != nil {
+		// CI 에서는 DB 연결 실패가 조용히 건너뛰어지지 않도록 REQUIRE_DB=1 로 실패 처리한다.
+		if os.Getenv("REQUIRE_DB") == "1" {
+			t.Fatalf("REQUIRE_DB=1 이지만 DB 에 연결할 수 없습니다: %v", err)
+		}
 		t.Skipf("DB 에 연결할 수 없어 통합 테스트를 건너뜁니다: %v", err)
 	}
 	name := fmt.Sprintf("test_%d", time.Now().UnixNano())

@@ -1,33 +1,51 @@
 {{define "content"}}
-{{$a := .Data.Admin}}
-{{$o := .Data.Offer}}
+{{$a := .Admin}}{{$d := .Data}}{{$o := $d.Offer}}
 <h1>판매 조건 #{{$o.ID}}</h1>
-<p>{{$o.Product}} {{$o.Variant}} · {{$o.Seller}} · {{won $o.Price}} · 상태 {{$o.Status}}<br>
-확인 {{kst $o.VerifiedAt}} · 만료 {{kst $o.Expires}}</p>
+<p>{{$o.Category}} · {{$o.Product}} {{$o.Variant}} · {{$o.Seller}} · {{won $o.Price}} · 상태 {{$o.Status}}<br>
+확인 {{kst $o.VerifiedAt}} · 만료 {{kst $o.ExpiresAt}} · 미처리 신고 {{$d.Reports}}건 · <a href="/admin/audit?entity=offer&id={{$o.ID}}">전체 변경 이력</a></p>
+{{if $d.Entry.Meta.URL}}<p class="meta">구매 URL {{$d.Entry.Meta.URL}} · 원천 #{{$d.Entry.Meta.LicenseID}}</p>{{end}}
+
+<h2>부가 비용</h2>
+<p class="meta">금액 비움=미확인(0 과 다릅니다). 기준: per_order 주문당 1회 · per_line 판매 조건당 1회 · per_unit 수량당. 필수 표시된 비용은 질문이 고르지 않아도 항상 포함됩니다.</p>
+<table class="admin"><thead><tr><th>종류</th><th>기준</th><th>금액</th><th>필수</th><th>지역</th><th>면제 기준</th><th>근거</th>{{if $a.CanWrite}}<th></th>{{end}}</tr></thead><tbody>
+{{range $d.Costs}}<tr><td>{{kindLabel .Kind}} ({{.Kind}})</td><td>{{.Basis}}</td><td>{{if .Amount.Valid}}{{won .Amount.Int64}}{{else}}<em>미확인</em>{{end}}</td><td>{{if .Required}}예{{end}}</td><td>{{.Region}}</td><td>{{if .WaiveOver.Valid}}{{won .WaiveOver.Int64}}{{end}}</td><td>{{.Evidence}}</td>
+{{if $a.CanWrite}}<td><form method="post" action="/admin/offers/{{$o.ID}}/costs" class="inline"><input type="hidden" name="csrf" value="{{$a.CSRF}}"><input type="hidden" name="action" value="remove"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="region" value="{{.Region}}"><button type="submit">삭제</button></form></td>{{end}}</tr>
+{{else}}<tr><td colspan="8">등록된 부가 비용이 없습니다.</td></tr>{{end}}
+</tbody></table>
 {{if $a.CanWrite}}
+<form method="post" action="/admin/offers/{{$o.ID}}/costs" class="cond grid">
+  <input type="hidden" name="csrf" value="{{$a.CSRF}}">
+  <label>종류 코드 <input name="kind" required list="kinds" placeholder="install"></label>
+  <datalist id="kinds">{{range $k, $v := $d.CostLabels}}<option value="{{$k}}">{{$v}}</option>{{end}}</datalist>
+  <label>적용 기준 <select name="basis"><option value="">기본</option><option value="per_order">주문당</option><option value="per_line">판매 조건당</option><option value="per_unit">수량당</option></select></label>
+  <label>금액(비움=미확인) <input name="amount" type="number" min="0"></label>
+  <label>지역(비움=전체) <input name="region"></label>
+  <label>면제 기준 금액 <input name="waive_over" type="number" min="1"></label>
+  <label>근거 <input name="evidence"></label>
+  <label><input type="checkbox" name="required"> 필수 비용</label>
+  <button type="submit">비용 저장</button>
+</form>
+
 <h2>재확인·수정</h2>
-<p class="meta">빈 칸은 변경하지 않습니다. 비용 칸에 <code>-</code> 를 넣으면 미확인(재고는 제한 없음)으로 바꿉니다.</p>
+<p class="meta">빈 칸은 변경하지 않습니다. 비용 칸에 <code>-</code> 를 넣으면 미확인으로 바꿉니다(재고는 제한 없음).</p>
 <form method="post" action="/admin/offers/{{$o.ID}}/verify" class="cond grid">
   <input type="hidden" name="csrf" value="{{$a.CSRF}}">
   <label>가격(원) <input name="price" type="number" min="1" placeholder="{{$o.Price}}"></label>
-  <label>재고 <input name="stock" placeholder="{{if .Data.Row.Stock.Valid}}{{.Data.Row.Stock.Int64}}{{else}}제한 없음{{end}}"></label>
-  <label>상태
-    <select name="status"><option value="">변경 없음</option><option value="active">판매 중</option><option value="sold_out">품절</option><option value="suspended">판매 중지</option></select>
-  </label>
-  <label>필수 옵션비 <input name="option_fee"></label>
-  <label>설치비 <input name="install_fee"></label>
-  <label>수거비 <input name="removal_fee"></label>
+  <label>재고 <input name="stock" placeholder="{{if $d.Entry.Item.Stock}}{{deref $d.Entry.Item.Stock}}{{else}}제한 없음{{end}}"></label>
+  <label>상태 <select name="status"><option value="">변경 없음</option><option value="active">판매 중</option><option value="sold_out">품절</option><option value="suspended">판매 중지</option></select></label>
+  {{range $d.Costs}}{{if eq .Region "*"}}<label>{{kindLabel .Kind}} <input name="cost_{{.Kind}}"></label>{{end}}{{end}}
   <label>메모 <input name="note" maxlength="200"></label>
   <label>소요 시간(초) <input name="seconds" type="number" min="0"></label>
   <button type="submit">저장</button>
 </form>
 {{end}}
-<h2>확인 이력</h2>
-<table class="admin"><thead><tr><th>시각</th><th>가격</th><th>재고</th><th>상태</th><th>옵션비</th><th>메모</th></tr></thead><tbody>
-{{range .Data.Observations}}<tr><td>{{kst .ObservedAt}}</td><td>{{won .Price}}</td><td>{{if .Stock.Valid}}{{.Stock.Int64}}{{else}}제한 없음{{end}}</td><td>{{.Status}}</td><td>{{if .OptionFee.Valid}}{{won .OptionFee.Int64}}{{else}}미확인{{end}}</td><td>{{.Note}}</td></tr>{{end}}
+
+<h2>가격 확인 이력</h2>
+<table class="admin"><thead><tr><th>시각</th><th>가격</th><th>재고</th><th>상태</th><th>배송 정책(버전)</th><th>부가 비용</th><th>확인자</th><th>메모</th></tr></thead><tbody>
+{{range $d.Observations.Items}}<tr><td>{{kst .ObservedAt}}</td><td>{{won .Price}}</td><td>{{if .Stock.Valid}}{{.Stock.Int64}}{{else}}제한 없음{{end}}</td><td>{{.Status}}</td><td>{{if .PolicyID.Valid}}#{{.PolicyID.Int64}} v{{nullInt .PolicyVer}}{{end}}</td><td><code>{{printf "%s" .Costs}}</code></td><td>{{.Admin.String}}</td><td>{{.Note}}</td></tr>{{end}}
 </tbody></table>
 <h2>변경 기록</h2>
 <table class="admin"><thead><tr><th>시각</th><th>운영자</th><th>동작</th><th>변경 전</th><th>변경 후</th></tr></thead><tbody>
-{{range .Data.Audit}}<tr><td>{{kst .CreatedAt}}</td><td>{{if .AdminID.Valid}}{{.AdminID.Int64}}{{end}}</td><td>{{.Action}}</td><td><code>{{printf "%s" .Before}}</code></td><td><code>{{printf "%s" .After}}</code></td></tr>{{end}}
+{{range $d.Audit.Items}}<tr><td>{{kst .CreatedAt}}</td><td>{{.Admin.String}}</td><td>{{.Action}}</td><td><code>{{printf "%s" .Before}}</code></td><td><code>{{printf "%s" .After}}</code></td></tr>{{end}}
 </tbody></table>
 {{end}}

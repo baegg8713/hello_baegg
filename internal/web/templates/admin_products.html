@@ -1,0 +1,18 @@
+{{define "content"}}
+{{$a := .Admin}}{{$d := .Data}}
+<h1>상품</h1>
+<form method="get" action="/admin/products" class="cond grid">
+<label>검색(상품명·제조사) <input name="q" value="{{$d.Q}}"></label>
+<label>상품군 <select name="category_id"><option value="">전체</option>{{range $d.Categories}}<option value="{{.ID}}"{{if eq .ID $d.CategoryID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>상태 <select name="active"><option value="">전체</option><option value="1"{{if eq $d.Active "1"}} selected{{end}}>활성</option><option value="0"{{if eq $d.Active "0"}} selected{{end}}>비활성</option></select></label><button>검색</button></form>
+<table class="admin"><thead><tr><th>ID</th><th>상품군</th><th>상품명</th><th>제조사</th><th>규격</th><th>판매 조건</th><th>상태</th></tr></thead><tbody>
+{{range $d.Result.Items}}<tr><td><a href="/admin/products/{{.ID}}">{{.ID}}</a></td><td>{{.Category}}</td><td>{{.Name}}</td><td>{{.Brand}}</td><td>{{.Variants}}</td><td>{{.Offers}}</td><td>{{if .Active}}활성{{else}}비활성{{end}}</td></tr>
+{{else}}<tr><td colspan="7">조건에 맞는 상품이 없습니다.</td></tr>{{end}}</tbody></table>
+{{template "pager" (pager $d.Result.Total $d.Result.Page $d.Result.PerPage $d.Query "/admin/products")}}
+{{if $a.CanWrite}}
+<h2>상품 등록</h2>
+<form method="post" action="/admin/products" class="cond"><input type="hidden" name="csrf" value="{{$a.CSRF}}">
+<label>상품군 <select name="category_id" required>{{range $d.Categories}}{{if .Active}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}</select></label>
+<label>상품명 <input name="name" required></label><label>제조사 <input name="brand"></label><button>등록</button></form>
+{{end}}
+{{end}}

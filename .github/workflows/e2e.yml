@@ -1,0 +1,46 @@
+# 실제 브라우저(Playwright) 테스트. 수동 실행(workflow_dispatch)으로만 돈다.
+# 주의: 이 워크플로와 e2e/ 테스트는 개발 환경(외부 다운로드 차단)에서 실행해 보지 못했다. 처음 실행할 때 확인이 필요하다.
+name: e2e
+on:
+  workflow_dispatch:
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: searchproxy
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d searchproxy"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgres://app:app@localhost:5432/searchproxy?sslmode=disable
+      ADDR: 127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: go build -o server ./cmd/server
+      - run: ./server seed
+      - run: ./server serve &
+      - run: npx --yes wait-on http://127.0.0.1:8080/api/healthz
+      - run: npm install
+        working-directory: e2e
+      - run: npx playwright install --with-deps chromium
+        working-directory: e2e
+      - run: npx playwright test
+        working-directory: e2e
+        env:
+          BASE_URL: http://127.0.0.1:8080

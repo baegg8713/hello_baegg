@@ -1,0 +1,90 @@
+{{define "content"}}
+{{$a := .Admin}}{{$d := .Data}}{{$in := $d.In}}{{$pr := $in.Params}}
+<h1>{{if $d.Page}}질문 편집 #{{$d.ID}}{{else}}질문 만들기{{end}}</h1>
+{{if not $d.Page}}
+<form method="get" action="/admin/pages/new" class="cond"><label>먼저 상품군을 고르세요 <select name="category_id"><option value="">선택</option>{{range $d.Categories}}<option value="{{.ID}}"{{if eq .ID $in.CategoryID}} selected{{end}}>{{.Name}} ({{.Slug}})</option>{{end}}</select></label><button>선택</button></form>
+{{end}}
+{{if $d.Preview}}
+<section class="conclusion"><h2>미리보기</h2>
+<p>공개 검사: {{if $d.CheckError}}<strong>실패 — {{$d.CheckError}}</strong>{{else}}통과{{end}}</p>
+<p>유효 후보 {{$d.Preview.Result.Eligible}}개 · 순위 {{len $d.Preview.Result.Ranked}}개 · 제외 {{len $d.Preview.Result.Excluded}}개 · 입력 {{$d.Preview.Input.CanonicalQuery}}</p>
+<ol>{{range $d.Preview.Result.Ranked}}<li>{{won .Total}} — {{range .Orders}}{{.Seller}} {{range .Lines}}{{.Name}}×{{.Units}} {{end}}{{end}}</li>{{end}}</ol>
+<ul>{{range $d.Preview.Result.Excluded}}<li>{{.Seller}} {{.Name}}: {{.Reason}}</li>{{end}}</ul></section>
+{{end}}
+{{if or $d.Page (gt $in.CategoryID 0)}}
+<form method="post" action="/admin/pages" class="cond grid">
+  <input type="hidden" name="csrf" value="{{$a.CSRF}}">{{if $d.Page}}<input type="hidden" name="id" value="{{$d.ID}}">{{end}}
+  <input type="hidden" name="category_id" value="{{$in.CategoryID}}">
+  <label>경로(상품군코드/질문, 예: water/delivered-price) <input name="path" required value="{{$in.Path}}"{{if $d.Page}}{{if $d.Page.Published}} readonly{{end}}{{end}}></label>
+  <label>질문 문구(기본) <input name="question" required value="{{$in.Question}}"></label>
+  <label>제목 템플릿({param} 으로 입력값 반영) <input name="title_template" value="{{$in.TitleTemplate}}"></label>
+  <label>검색 설명 <input name="description" maxlength="300" value="{{$in.Description}}"></label>
+  <label>계산 방식 <select name="calculator">{{$c := $in.Calculator}}{{range $d.Calcs}}<option{{if eq . $c}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <label>후보 선택 <select name="selection"><option value="explicit"{{if eq $in.Selection "explicit"}} selected{{end}}>비교 대상 규격을 직접 고름</option><option value="attribute"{{if eq $in.Selection "attribute"}} selected{{end}}>상품군 전체에서 속성 조건으로 선택</option></select></label>
+  <label><input type="checkbox" name="ads_allowed"{{if $in.AdsAllowed}} checked{{end}}> 광고 허용 질문</label>
+
+  <fieldset><legend>입력: 필요한 최소량 (min_requirement)</legend>
+    {{$t := $pr.Target}}
+    <label>매개변수 <input name="target_param" value="{{if $t}}{{$t.Param}}{{end}}"></label><label>표시 이름 <input name="target_label" value="{{if $t}}{{$t.Label}}{{end}}"></label>
+    <label>단위 <input name="target_unit" value="{{if $t}}{{$t.Unit}}{{end}}" list="unitlist"></label>
+    <label>기본값 <input name="target_default" type="number" value="{{if $t}}{{$t.Default}}{{end}}"></label><label>최솟값 <input name="target_min" type="number" value="{{if $t}}{{$t.Min}}{{end}}"></label><label>최댓값 <input name="target_max" type="number" value="{{if $t}}{{$t.Max}}{{end}}"></label>
+    <label>자주 쓰는 값(쉼표) <input name="target_presets" value="{{if $t}}{{range $i, $p := $t.Presets}}{{if $i}},{{end}}{{$p}}{{end}}{{end}}"></label>
+  </fieldset>
+  <fieldset><legend>입력: 총액 상한(선택)</legend>
+    {{$cp := $pr.Cap}}
+    <label>매개변수 <input name="cap_param" value="{{if $cp}}{{$cp.Param}}{{end}}"></label><label>표시 이름 <input name="cap_label" value="{{if $cp}}{{$cp.Label}}{{end}}"></label><label>단위 <input name="cap_unit" value="{{if $cp}}{{$cp.Unit}}{{else}}원{{end}}" list="unitlist"></label>
+    <label>최솟값 <input name="cap_min" type="number" value="{{if $cp}}{{$cp.Min}}{{else}}1{{end}}"></label><label>최댓값 <input name="cap_max" type="number" value="{{if $cp}}{{$cp.Max}}{{else}}1000000000{{end}}"></label>
+  </fieldset>
+  <fieldset><legend>입력: 예산 (budget_max)</legend>
+    {{$b := $pr.Budget}}
+    <label>매개변수 <input name="budget_param" value="{{if $b}}{{$b.Param}}{{end}}"></label><label>표시 이름 <input name="budget_label" value="{{if $b}}{{$b.Label}}{{end}}"></label><label>단위 <input name="budget_unit" value="{{if $b}}{{$b.Unit}}{{else}}원{{end}}" list="unitlist"></label>
+    <label>기본값 <input name="budget_default" type="number" value="{{if $b}}{{$b.Default}}{{end}}"></label><label>최솟값 <input name="budget_min" type="number" value="{{if $b}}{{$b.Min}}{{else}}1{{end}}"></label><label>최댓값 <input name="budget_max" type="number" value="{{if $b}}{{$b.Max}}{{else}}1000000000{{end}}"></label>
+  </fieldset>
+  <fieldset><legend>입력: 지역(선택)</legend>
+    {{$rg := $pr.Region}}
+    <label>매개변수 <input name="region_param" value="{{if $rg}}{{$rg.Param}}{{end}}"></label><label>표시 이름 <input name="region_label" value="{{if $rg}}{{$rg.Label}}{{end}}"></label>
+    <label>선택지(쉼표, 비움=자유 입력) <input name="region_options" value="{{if $rg}}{{join $rg.Options ","}}{{end}}"></label><label>기본값 <input name="region_default" value="{{if $rg}}{{$rg.Default}}{{end}}"></label>
+  </fieldset>
+  <fieldset><legend>합산 지표</legend>
+    <p class="meta">고른 정수 속성의 값을 곱해 구매 단위당 지표량을 만듭니다(예: 묶음 총용량 하나, 또는 병 수).</p>
+    {{range $d.Attrs}}{{if eq (printf "%s" .DataType) "int"}}<label><input type="checkbox" name="metric" value="{{.Code}}"{{if contains $pr.Metric .Code}} checked{{end}}> {{.Name}} ({{.Code}})</label>{{end}}{{end}}
+    <label>표시 단위 <input name="metric_unit" value="{{$pr.MetricUnit}}" list="unitlist"></label>
+  </fieldset>
+  <fieldset><legend>부가 비용·조합</legend>
+    {{range $d.CostKinds}}<label><input type="checkbox" name="cost_kinds" value="{{.Kind}}"{{if contains $pr.CostKinds .Kind}} checked{{end}}> {{.Label}}</label>{{end}}
+    <label>그 밖의 비용 종류 코드(쉼표) <input name="cost_kinds_extra"></label>
+    <label>최대 판매처 수(1~2, 0=기본 2) <input name="max_sellers" type="number" min="0" max="2" value="{{$pr.MaxSellers}}"></label>
+    <label>구매 수량(lowest_total, 0=1) <input name="quantity" type="number" min="0" value="{{$pr.Quantity}}"></label>
+  </fieldset>
+  <fieldset><legend>호환 조건(선택)</legend>
+    {{$cm := $pr.Compat}}
+    <label>관계 <input name="compat_relation" value="{{if $cm}}{{$cm.Relation}}{{end}}" placeholder="stack"></label><label>상대 규격 속성 <input name="compat_attr" value="{{if $cm}}{{$cm.Attr}}{{end}}" placeholder="model_code"></label><label>값 <input name="compat_value" value="{{if $cm}}{{$cm.Value}}{{end}}"></label>
+  </fieldset>
+  <fieldset><legend>속성 조건 (모두 만족하는 규격만 후보)</legend>
+    {{range $i, $c := $d.CondRows}}
+    <div class="cond">
+      <label>속성 <select name="cond_attr_{{$i}}"><option value="">(없음)</option>{{$ca := $c.Attr}}{{range $d.Attrs}}<option value="{{.Code}}"{{if eq .Code $ca}} selected{{end}}>{{.Code}}</option>{{end}}</select></label>
+      <label>연산 <select name="cond_op_{{$i}}">{{$co := $c.Op}}{{range $o := opList}}<option{{if eq $o $co}} selected{{end}}>{{$o}}</option>{{end}}</select></label>
+      <label>값 <input name="cond_value_{{$i}}" value="{{$c.Value}}"></label><label>단위 <input name="cond_unit_{{$i}}" value="{{$c.Unit}}" list="unitlist" size="6"></label>
+    </div>
+    {{end}}
+  </fieldset>
+  <fieldset><legend>비교 대상 규격 (직접 선택 방식에서 사용)</legend>
+    {{range $d.Variants}}<label><input type="checkbox" name="variant_ids" value="{{.ID}}"{{if index $d.Selected .ID}} checked{{end}}> {{.Label}} (#{{.ID}})</label>{{else}}<p class="meta">이 상품군의 규격이 없습니다.</p>{{end}}
+  </fieldset>
+  <datalist id="unitlist">{{range $d.Units}}<option value="{{.Code}}">{{.Name}} ({{.Dimension}})</option>{{end}}</datalist>
+  {{if $a.CanWrite}}<button type="submit">저장</button>{{end}}
+</form>
+{{if $d.Page}}
+<p>
+  <a href="/admin/pages/{{$d.ID}}?preview=1">미리보기·공개 검사</a>
+  {{if $a.CanWrite}}
+  <form method="post" action="/admin/pages/{{$d.ID}}/publish" class="inline"><input type="hidden" name="csrf" value="{{$a.CSRF}}"><input type="hidden" name="back" value="edit">{{if $d.Page.Published}}<button name="action" value="unpublish">비공개로</button>{{else}}<button name="action" value="publish">발행</button>{{end}}</form>
+  <form method="post" action="/admin/pages/{{$d.ID}}/clone" class="inline"><input type="hidden" name="csrf" value="{{$a.CSRF}}"><input name="path" placeholder="새 경로" required><button>복제</button></form>
+  {{end}}
+</p>
+<h2>변경 이력</h2>
+<table class="admin"><thead><tr><th>시각</th><th>동작</th></tr></thead><tbody>{{range $d.Revisions}}<tr><td>{{kst .CreatedAt}}</td><td>{{.Action}}</td></tr>{{end}}</tbody></table>
+{{end}}
+{{end}}
+{{end}}

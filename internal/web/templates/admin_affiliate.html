@@ -1,0 +1,28 @@
+{{define "content"}}
+{{$a := .Admin}}{{$d := .Data}}
+<h1>제휴·정산</h1>
+<p class="{{if $d.Active}}notice{{else}}alert warn{{end}}">{{if $d.Active}}제휴 기능이 켜져 있습니다(AFFILIATE_ACTIVE=1). 승인된 제휴사의 링크만 사용합니다.{{else}}제휴 기능이 꺼져 있습니다(AFFILIATE_ACTIVE=0). 모든 구매 링크는 일반 판매처 주소로 이동하며 수수료를 받지 않습니다.{{end}} 제휴 수수료는 비교 순위 계산에 쓰이지 않습니다.</p>
+<h2>제휴사</h2>
+<table class="admin"><thead><tr><th>ID</th><th>코드</th><th>이름</th><th>상태</th><th>허용 도메인</th><th>클릭 식별자</th><th>정산 형식</th>{{if $a.CanWrite}}<th></th>{{end}}</tr></thead><tbody>
+{{range $d.Partners}}<tr><td>{{.ID}}</td><td>{{.Code}}</td><td>{{.Name}}</td><td>{{.Status}}</td><td>{{join .AllowedHosts ", "}}</td><td>{{.ClickParam}}</td><td>{{.ImportFormat}}</td>
+{{if $a.CanWrite}}<td><form method="post" action="/admin/affiliate/partners/{{.ID}}/status" class="inline"><input type="hidden" name="csrf" value="{{$a.CSRF}}"><select name="status"><option value="draft">초안(비활성)</option><option value="approved">승인</option><option value="suspended">중지</option></select><button>상태 변경</button></form></td>{{end}}</tr>{{else}}<tr><td colspan="8">제휴사가 없습니다.</td></tr>{{end}}
+</tbody></table>
+{{if $a.CanWrite}}
+<form method="post" action="/admin/affiliate/partners" class="cond grid"><input type="hidden" name="csrf" value="{{$a.CSRF}}">
+<label>코드 <input name="code" required></label><label>이름 <input name="name" required></label><label>클릭 식별자 매개변수 <input name="click_param" value="subid"></label>
+<label>허용 도메인(쉼표) <input name="allowed_hosts" placeholder="link.partner.com"></label><label>정산 파일 형식 <select name="import_format">{{range $d.Importers}}<option>{{.}}</option>{{end}}</select></label><label>메모 <input name="notes"></label><button>제휴사 등록(초안)</button></form>
+{{end}}
+<h2>제휴 링크</h2>
+<table class="admin"><thead><tr><th>ID</th><th>제휴사</th><th>판매 조건</th><th>주소</th><th>유효 기간</th><th>상태</th>{{if $a.CanWrite}}<th></th>{{end}}</tr></thead><tbody>
+{{range $d.Links}}<tr><td>{{.ID}}</td><td>{{.PartnerID}}</td><td><a href="/admin/offers/{{.OfferID}}">{{.OfferID}}</a></td><td>{{.URL}}</td><td>{{kst .ValidFrom}} ~ {{if .ValidTo.Valid}}{{kst .ValidTo.Time}}{{else}}무기한{{end}}</td><td>{{if .Active}}사용{{else}}중지{{end}}</td>
+{{if $a.CanWrite}}<td><form method="post" action="/admin/affiliate/links/{{.ID}}/active" class="inline"><input type="hidden" name="csrf" value="{{$a.CSRF}}">{{if .Active}}<button name="action" value="disable">끄기</button>{{else}}<button name="action" value="enable">켜기</button>{{end}}</form></td>{{end}}</tr>{{else}}<tr><td colspan="7">링크가 없습니다.</td></tr>{{end}}
+</tbody></table>
+{{if $a.CanWrite}}
+<form method="post" action="/admin/affiliate/links" class="cond grid"><input type="hidden" name="csrf" value="{{$a.CSRF}}">
+<label>제휴사 ID <input name="partner_id" type="number" required></label><label>판매 조건 ID <input name="offer_id" type="number" required></label><label>제휴 주소(https) <input name="url" required></label><button>링크 등록</button></form>
+<h2>정산 가져오기</h2>
+<p class="meta">CSV 열: order_id, ordered_at, amount, commission, status(pending|approved|canceled), click_id(선택), offer_id(선택). 같은 주문 번호는 한 번만 저장하며, 다시 가져오면 상태가 바뀐 주문만 갱신합니다.</p>
+<form method="post" action="/admin/affiliate/import" enctype="multipart/form-data" class="cond"><input type="hidden" name="csrf" value="{{$a.CSRF}}">
+<label>제휴사 ID <input name="partner_id" type="number" required></label><label>파일 <input type="file" name="file" accept=".csv" required></label><button>가져오기</button></form>
+{{end}}
+{{end}}

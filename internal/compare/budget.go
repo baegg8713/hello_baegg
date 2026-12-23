@@ -1,131 +1,118 @@
 package compare
 
 import (
+	"context"
 	"sort"
-	"time"
 )
 
-// CalculateBudget 는 예산 안에서 총 용량이 가장 큰 구성을 찾는다. 동률이면 총액이 낮은 쪽이 앞선다.
-// 최대 두 판매처까지 조합하며, 무료배송 기준 때문에 총액이 수량에 대해 단조롭지 않아 모든 수량을 탐색한다.
-func CalculateBudget(cands []Candidate, budget int64, now time.Time) (Result, error) {
-	cond := Cond{BudgetWon: &budget}
-	if budget <= 0 || budget > MaxBudgetWon {
-		return Result{}, ErrInvalidCondition
+// budgetMax 는 "예산 안에서 가장 많이 살 수 있는 구성" 계산기다. 동률이면 총액이 낮은 쪽이 앞선다.
+// 무료배송 기준 때문에 총액이 수량에 대해 단조롭지 않아 수량을 모두 열거하되, 판매처마다
+// 파레토 프런티어로 줄이고 판매처 쌍은 이진 탐색으로 맞춘다.
+type budgetMax struct{}
+
+func (budgetMax) Name() string { return "budget_max" }
+
+func (budgetMax) Validate(c Cond) error {
+	if c.Budget == nil {
+		return ErrInvalidCondition
 	}
-	ok, ex := Eligible(cands, cond, false, now)
-	res := Result{Eligible: len(ok), Excluded: ex}
-	if len(ok) > 0 {
-		res.AdsAllowed = true
-		for _, c := range ok {
-			res.AdsAllowed = res.AdsAllowed && c.AdsAllowed
+	return validateCommon(c)
+}
+
+func (budgetMax) Calculate(ctx context.Context, in Input) (Result, error) {
+	cond := in.Cond
+	lim := cond.Limits.withDefaults()
+	budget := *cond.Budget
+	res := Result{Calculator: "budget_max"}
+	ok, ex := Eligible(in.Items, cond, true, in.Now)
+	res.Excluded = ex
+	summarize(ok, in.Now, &res)
+
+	kinds := costKindSet(cond.CostKinds)
+	ids, groupsBy := bySeller(groupsOf(ok, kinds))
+	m := &meter{ctx: ctx, left: lim.MaxWork}
+	p := enumParams{mode: modeBudget, budget: budget, maxVectors: lim.MaxVectors}
+
+	sps := make([]*sellerPlan, 0, len(ids))
+	for _, id := range ids {
+		front, tr, err := sellerFrontier(groupsBy[id], p, lim, m)
+		if err != nil {
+			return Result{}, err
 		}
+		res.Truncated = res.Truncated || tr
+		sp := &sellerPlan{id: id, front: front}
+		if last := front[len(front)-1]; last.metric > 0 {
+			sp.single = last
+		}
+		sps = append(sps, sp)
 	}
 
-	// lines[i][n] 은 i 번째 후보를 n 묶음 사 예산 안에 드는 구매 내역이다(없으면 nil).
-	lines := make([][]*Line, len(ok))
-	for i, c := range ok {
-		maxN := bundleCap(c)
-		if q := budget / c.Price; q < maxN {
-			maxN = q
+	better := func(metricA, costA, metricB, costB int64) bool {
+		if metricA != metricB {
+			return metricA > metricB
 		}
-		lines[i] = make([]*Line, maxN+1)
-		for n := int64(1); n <= maxN; n++ {
-			if l, good := lineFor(c, cond, n); good && l.Total <= budget {
-				l := l
-				lines[i][n] = &l
-			}
-		}
-	}
-
-	better := func(a, b Combo) bool { // a 가 b 보다 나은가
-		if a.TotalML != b.TotalML {
-			return a.TotalML > b.TotalML
-		}
-		return a.Total < b.Total
-	}
-	best := make([]*Combo, len(ok))
-	for i := range ok {
-		for _, l := range lines[i] {
-			if l == nil {
-				continue
-			}
-			cb := newCombo(*l)
-			if best[i] == nil || better(cb, *best[i]) {
-				cb := cb
-				best[i] = &cb
-			}
-		}
+		return costA < costB
 	}
 	var combos []Combo
-	for i := range ok {
-		if best[i] != nil {
-			combos = append(combos, *best[i])
+	for _, sp := range sps {
+		if sp.single == nil {
+			continue
+		}
+		if cb, good := buildCombo(sp.single, cond.DisplayDiv); good {
+			combos = append(combos, cb)
 		}
 	}
-	for i := 0; i < len(ok); i++ {
-		for j := i + 1; j < len(ok); j++ {
-			if ok[i].SellerID == ok[j].SellerID {
-				continue
-			}
-			var pb *Combo
-			for _, la := range lines[i] {
-				if la == nil {
+	if maxSellers(cond) >= 2 {
+		for i := 0; i < len(sps); i++ {
+			for j := i + 1; j < len(sps); j++ {
+				if err := m.spend(int64(len(sps[i].front)) + 1); err != nil {
+					return Result{}, err
+				}
+				best := bestBudgetPair(sps[i], sps[j], budget)
+				if best == nil {
 					continue
 				}
-				for _, lb := range lines[j] {
-					if lb == nil || la.Total+lb.Total > budget {
-						continue
-					}
-					cb := newCombo(*la, *lb)
-					if pb == nil || better(cb, *pb) {
-						cb := cb
-						pb = &cb
-					}
+				if (sps[i].single != nil && !better(best.metric, best.cost, sps[i].single.metric, sps[i].single.cost)) ||
+					(sps[j].single != nil && !better(best.metric, best.cost, sps[j].single.metric, sps[j].single.cost)) {
+					continue
+				}
+				if cb, good := buildCombo(best, cond.DisplayDiv); good {
+					combos = append(combos, cb)
 				}
 			}
-			if pb == nil {
-				continue
-			}
-			if (best[i] != nil && !better(*pb, *best[i])) || (best[j] != nil && !better(*pb, *best[j])) {
-				continue
-			}
-			combos = append(combos, *pb)
 		}
 	}
-
-	sort.SliceStable(combos, func(i, j int) bool {
-		a, b := combos[i], combos[j]
-		if a.TotalML != b.TotalML {
-			return a.TotalML > b.TotalML
-		}
-		if a.Total != b.Total {
-			return a.Total < b.Total
-		}
-		if len(a.Lines) != len(b.Lines) {
-			return len(a.Lines) < len(b.Lines)
-		}
-		if !a.OldestVerified.Equal(b.OldestVerified) {
-			return a.OldestVerified.After(b.OldestVerified)
-		}
-		for k := range a.Lines {
-			if a.Lines[k].OfferID != b.Lines[k].OfferID {
-				return a.Lines[k].OfferID < b.Lines[k].OfferID
-			}
-		}
-		return false
-	})
-	used := map[int64]bool{}
-	for i := range combos {
-		combos[i].Rank = i + 1
-		for _, l := range combos[i].Lines {
-			used[l.OfferID] = true
-		}
+	used, over := map[int64]bool{}, map[int64]bool{}
+	for _, it := range ok {
+		over[it.OfferID] = true // 예산 안에서 하나도 못 사는 판매 조건의 사유
 	}
-	for _, c := range ok {
-		if !used[c.OfferID] {
-			res.Excluded = append(res.Excluded, Exclusion{OfferID: c.OfferID, Seller: c.Seller, Name: c.Name, Reason: ReasonOverBudget})
-		}
-	}
-	res.Ranked = combos
+	res.Work = lim.MaxWork - m.left
+	finalize(&res, ok, combos, lessByMetric, used, over, lim)
 	return res, nil
+}
+
+// bestBudgetPair 는 두 판매처가 각각 1 이상을 사서 예산 안에서 지표량이 가장 큰 조합이다.
+func bestBudgetPair(a, b *sellerPlan, budget int64) *plan {
+	var best *plan
+	for _, p := range a.front {
+		if p.metric <= 0 {
+			continue
+		}
+		rem := budget - p.cost
+		// b.front 는 비용 오름차순·지표량 오름차순: 남은 예산 이하 중 마지막 계획이 지표량 최대다.
+		k := sort.Search(len(b.front), func(i int) bool { return b.front[i].cost > rem }) - 1
+		if k < 0 || b.front[k].metric <= 0 {
+			continue
+		}
+		q := b.front[k]
+		metric, ok1 := add(p.metric, q.metric)
+		cost, ok2 := add(p.cost, q.cost)
+		if !ok1 || !ok2 {
+			continue
+		}
+		if best == nil || metric > best.metric || (metric == best.metric && cost < best.cost) {
+			best = &plan{metric: metric, cost: cost, units: p.units + q.units, a: p, b: q}
+		}
+	}
+	return best
 }

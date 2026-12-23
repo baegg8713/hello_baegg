@@ -1,0 +1,30 @@
+{{define "content"}}
+{{$a := .Admin}}{{$d := .Data}}
+<h1>데이터 원천</h1>
+<p class="meta">원천별로 저장·재게시·재정렬·광고 병행 허용 여부와 근거를 관리합니다. 저장이 금지된 원천은 판매 조건을 등록할 수 없고, 철회하면 이 원천의 데이터는 공개 화면·구매 링크·API 에서 즉시 빠집니다.</p>
+<table class="admin"><thead><tr><th>ID</th><th>이름</th><th>저장</th><th>재게시</th><th>재정렬</th><th>광고</th><th>유효 시간(초)</th><th>근거·확인일</th><th>상태</th><th></th></tr></thead><tbody>
+{{range $d.Licenses}}<tr><td>{{.ID}}</td><td>{{.Name}}</td><td>{{if .AllowStore}}O{{else}}X{{end}}</td><td>{{if .AllowRepublish}}O{{else}}X{{end}}</td><td>{{if .AllowRerank}}O{{else}}X{{end}}</td><td>{{if .AllowAds}}O{{else}}X{{end}}</td><td>{{.TTLSeconds}}</td>
+<td>{{.Evidence}}{{if .ConfirmedOn.Valid}} ({{kstDate .ConfirmedOn.Time}}){{end}}</td><td>{{if .RevokedAt.Valid}}<strong>철회 {{kst .RevokedAt.Time}}</strong>{{else}}사용 중{{end}}</td>
+<td>{{if $a.CanWrite}}<a href="/admin/sources?edit={{.ID}}">수정</a>
+<form method="post" action="/admin/sources/{{.ID}}/revoke" class="inline"><input type="hidden" name="csrf" value="{{$a.CSRF}}"><input name="reason" placeholder="사유" required size="12">
+{{if .RevokedAt.Valid}}<button name="action" value="restore">복구</button>{{else}}<button name="action" value="revoke">철회</button>{{end}}</form>{{end}}</td></tr>{{end}}
+</tbody></table>
+{{if $a.CanWrite}}
+{{with $d.Edit}}<h2>원천 수정 #{{.ID}}</h2>{{else}}<h2>원천 등록</h2>{{end}}
+<form method="post" action="/admin/sources" class="cond grid">
+  <input type="hidden" name="csrf" value="{{$a.CSRF}}">{{with $d.Edit}}<input type="hidden" name="id" value="{{.ID}}">{{end}}
+  {{$e := $d.Edit}}
+  <label>이름 <input name="name" required value="{{if $e}}{{$e.Name}}{{end}}"></label>
+  <label>유효 시간(초) <input name="ttl_seconds" type="number" min="60" required value="{{if $e}}{{$e.TTLSeconds}}{{else}}86400{{end}}"></label>
+  <label><input type="checkbox" name="allow_store"{{if $e}}{{if $e.AllowStore}} checked{{end}}{{end}}> 저장 허용</label>
+  <label><input type="checkbox" name="allow_republish"{{if $e}}{{if $e.AllowRepublish}} checked{{end}}{{end}}> 재게시 허용</label>
+  <label><input type="checkbox" name="allow_rerank"{{if $e}}{{if $e.AllowRerank}} checked{{end}}{{end}}> 재정렬 허용</label>
+  <label><input type="checkbox" name="allow_ads"{{if $e}}{{if $e.AllowAds}} checked{{end}}{{end}}> 광고 병행 허용</label>
+  <label>출처 문구 <input name="attribution" value="{{if $e}}{{$e.Attribution}}{{end}}"></label>
+  <label>근거 문서 <input name="evidence" value="{{if $e}}{{$e.Evidence}}{{end}}"></label>
+  <label>약관 URL <input name="terms_url" value="{{if $e}}{{$e.TermsURL}}{{end}}"></label>
+  <label>확인일 <input name="confirmed_on" type="date" value="{{if $e}}{{if $e.ConfirmedOn.Valid}}{{kstDate $e.ConfirmedOn.Time}}{{end}}{{else}}{{$d.Today}}{{end}}"></label>
+  <button type="submit">저장</button>
+</form>
+{{end}}
+{{end}}

@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -128,4 +129,40 @@ func (a Admin) CheckCSRF(got string) error {
 		return ErrBadCSRF
 	}
 	return nil
+}
+
+// weakSecrets 는 운영 환경에서 쓰면 안 되는 기본·약한 비밀번호 목록이다(개발 문서와 테스트에서 쓰는 값 포함).
+var weakSecrets = []string{"app", "password", "changeme", "admin", "admin1234", "12345678", "123456789012", "correct-horse-battery",
+	"viewer-password-1", "postgres", "secret", "dummy-password", "qwerty123456"}
+
+// IsWeakSecret 은 비밀번호가 알려진 약한 값이거나 너무 짧은지 판단한다(대소문자 무시).
+func IsWeakSecret(s string) bool {
+	l := strings.ToLower(s)
+	for _, w := range weakSecrets {
+		if l == w {
+			return true
+		}
+	}
+	return len(s) < 8
+}
+
+// WeakAdmins 는 알려진 약한 비밀번호를 쓰는 운영자 계정 이름을 반환한다.
+func WeakAdmins(ctx context.Context, db *sqlx.DB) ([]string, error) {
+	var rows []struct {
+		Username string `db:"username"`
+		Hash     string `db:"password_hash"`
+	}
+	if err := db.SelectContext(ctx, &rows, `SELECT username, password_hash FROM admins`); err != nil {
+		return nil, err
+	}
+	var weak []string
+	for _, r := range rows {
+		for _, w := range weakSecrets {
+			if bcrypt.CompareHashAndPassword([]byte(r.Hash), []byte(w)) == nil {
+				weak = append(weak, r.Username)
+				break
+			}
+		}
+	}
+	return weak, nil
 }

@@ -1,0 +1,23 @@
+{{define "content"}}
+{{$a := .Admin}}{{$d := .Data}}
+<h1>판매 조건</h1>
+<form method="get" action="/admin/offers" class="cond grid">
+  <label>검색(상품·규격·판매처) <input name="q" value="{{$d.Q}}"></label>
+  <label>상품군 <select name="category_id"><option value="">전체</option>{{range $d.Categories}}<option value="{{.ID}}"{{if eq .ID $d.CategoryID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <label>판매처 <select name="seller_id"><option value="">전체</option>{{range $d.Sellers}}<option value="{{.ID}}"{{if eq .ID $d.SellerID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <label>원천 <select name="license_id"><option value="">전체</option>{{range $d.Licenses}}<option value="{{.ID}}"{{if eq .ID $d.LicenseID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <label>상태 <select name="status"><option value="">전체</option><option value="active"{{if eq $d.Status "active"}} selected{{end}}>판매 중</option><option value="sold_out"{{if eq $d.Status "sold_out"}} selected{{end}}>품절</option><option value="suspended"{{if eq $d.Status "suspended"}} selected{{end}}>판매 중지</option></select></label>
+  <label>가격 확인 <select name="expired"><option value="">전체</option><option value="1"{{if eq $d.Expired "1"}} selected{{end}}>만료됨</option><option value="0"{{if eq $d.Expired "0"}} selected{{end}}>유효</option></select></label>
+  <button type="submit">검색</button>
+</form>
+<p><a class="button" href="/admin/offers/new">판매 조건 등록</a></p>
+<table class="admin">
+  <thead><tr><th>ID</th><th>상품군</th><th>상품</th><th>규격</th><th>판매처</th><th>가격</th><th>상태</th><th>확인</th><th>만료</th><th>신고</th></tr></thead>
+  <tbody>
+  {{range $d.Result.Items}}
+  <tr><td><a href="/admin/offers/{{.ID}}">{{.ID}}</a></td><td>{{.Category}}</td><td>{{.Product}}</td><td>{{.Variant}}</td><td>{{.Seller}}</td><td>{{won .Price}}</td><td>{{.Status}}</td><td>{{kst .VerifiedAt}}</td><td>{{kst .ExpiresAt}}</td><td>{{.OpenReports}}</td></tr>
+  {{else}}<tr><td colspan="10">조건에 맞는 판매 조건이 없습니다.</td></tr>{{end}}
+  </tbody>
+</table>
+{{template "pager" (pager $d.Result.Total $d.Result.Page $d.Result.PerPage $d.Query "/admin/offers")}}
+{{end}}

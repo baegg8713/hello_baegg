@@ -35,3 +35,9 @@ table.rank td, table.rank th { overflow-wrap:anywhere; }
   table.rank td::before { content:attr(data-label) " "; color:var(--muted); font-size:.85rem; display:inline-block; min-width:6.5em; }
   table.admin { display:block; overflow-x:auto; }
 }
+.two { display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:0 24px; }
+.ad { border:1px dashed var(--line); padding:8px 12px; margin:12px 0; color:var(--muted); }
+.pager { display:flex; gap:12px; align-items:center; margin:12px 0; }
+fieldset { border:1px solid var(--line); border-radius:6px; margin:8px 0; display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:8px; }
+textarea { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; }
+tr.shipping th, tr.shipping td { background:var(--soft); }

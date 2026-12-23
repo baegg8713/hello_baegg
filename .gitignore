@@ -1,0 +1,23 @@
+# 비밀/환경
+.env
+.env.*
+!.env.example
+
+# 백업/덤프
+*.dump
+backups/
+
+# 빌드 산출물
+bin/
+/server
+/tmp/
+tmp/
+*.test
+*.out
+
+# 에디터/OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store

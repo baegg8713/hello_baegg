@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -44,7 +45,7 @@ func newEnv(t *testing.T) *env {
 	if err := core.CreateAdmin(context.Background(), db, "viewer", "viewer-password-1", false); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := New(db, Config{BaseURL: "https://example.test", Now: e.clock})
+	srv, err := New(db, Config{BaseURL: "https://example.test", Now: e.clock, Logger: slog.New(slog.NewTextHandler(testWriter{t}, &slog.HandlerOptions{Level: slog.LevelError}))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,15 +271,34 @@ func TestRevokedDataIsNotPublic(t *testing.T) {
 	}
 }
 
+// cacheExpiry 는 서버 내부 캐시에 저장된 항목의 만료 시각을 돌려준다.
+func (e *env) cacheExpiry(key string) (time.Time, bool) {
+	e.srv.cache.mu.Lock()
+	defer e.srv.cache.mu.Unlock()
+	en, ok := e.srv.cache.entries[key]
+	return en.expires, ok
+}
+
 func TestCacheNeverServesExpiredPrices(t *testing.T) {
 	e := newEnv(t)
 	first := e.get(delivered)
-	if cc := first.Header().Get("Cache-Control"); !strings.Contains(cc, "max-age=") {
-		t.Fatalf("Cache-Control=%q", cc)
+	// 브라우저·CDN 에는 저장 후 재검증만 허용한다(이전 가격이 외부 캐시에 남지 않게).
+	if cc := first.Header().Get("Cache-Control"); cc != "no-cache" || first.Header().Get("ETag") == "" {
+		t.Fatalf("Cache-Control=%q ETag=%q", cc, first.Header().Get("ETag"))
 	}
-	m := regexp.MustCompile(`max-age=(\d+)`).FindStringSubmatch(first.Header().Get("Cache-Control"))
-	if age, _ := strconv.Atoi(m[1]); age > 300 {
-		t.Fatalf("캐시 수명 %d 초 > 5분", age)
+	if exp, ok := e.cacheExpiry("water/delivered-price?min_l=20"); !ok || exp.After(e.now.Add(5*time.Minute)) {
+		t.Fatalf("서버 캐시 만료 %v (5분 이내여야 함)", exp)
+	}
+	// 변경이 없으면 304, 가격이 바뀌면 새 본문과 새 ETag
+	r := e.do("GET", delivered, "", map[string]string{"User-Agent": "Mozilla/5.0 test", "If-None-Match": first.Header().Get("ETag")})
+	if r.Code != http.StatusNotModified || r.Body.Len() != 0 {
+		t.Fatalf("재검증 %d", r.Code)
+	}
+	a := e.admin()
+	a.must(t, 200, "POST", "/api/admin/offers/"+strconv.FormatInt(e.ids.OfferA, 10)+"/verify", `{"price":9000}`)
+	r = e.do("GET", delivered, "", map[string]string{"User-Agent": "Mozilla/5.0 test", "If-None-Match": first.Header().Get("ETag")})
+	if r.Code != 200 || r.Header().Get("ETag") == first.Header().Get("ETag") || !strings.Contains(r.Body.String(), "12,000") {
+		t.Fatalf("변경 뒤 재검증 %d", r.Code)
 	}
 	// 6분 뒤에는 5분 캐시가 만료되어 다시 계산하지만 아직 유효하다.
 	e.now = e.now.Add(6 * time.Minute)
@@ -288,7 +308,7 @@ func TestCacheNeverServesExpiredPrices(t *testing.T) {
 	// 가격 확인 유효 시간(12시간) 이 지나면 캐시를 거쳐도 가격이 사라진다.
 	e.now = e.now.Add(12 * time.Hour)
 	h := e.get(delivered).Body.String()
-	if strings.Contains(h, "13,000") || !strings.Contains(h, "확인 유효 시간 경과") {
+	if strings.Contains(h, "12,000") || !strings.Contains(h, "확인 유효 시간 경과") {
 		t.Fatalf("만료된 가격이 남음")
 	}
 	if g := e.get("/go/" + strconv.FormatInt(e.ids.OfferA, 10)); g.Code != http.StatusGone {
@@ -301,13 +321,10 @@ func TestCacheTTLLimitedByNextExpiry(t *testing.T) {
 	// 확인 시각을 11시간 59분 전으로 당겨 만료까지 1분만 남긴다.
 	e.db.MustExec(`UPDATE offers SET verified_at = $1`, e.now.Add(-12*time.Hour+time.Minute))
 	e.srv.InvalidateCache()
-	r := e.get(delivered)
-	m := regexp.MustCompile(`max-age=(\d+)`).FindStringSubmatch(r.Header().Get("Cache-Control"))
-	if m == nil {
-		t.Fatalf("Cache-Control=%q", r.Header().Get("Cache-Control"))
-	}
-	if age, _ := strconv.Atoi(m[1]); age > 60 {
-		t.Fatalf("다음 만료까지 60초인데 캐시 수명 %d", age)
+	e.get(delivered)
+	exp, ok := e.cacheExpiry("water/delivered-price?min_l=20")
+	if !ok || exp.After(e.now.Add(time.Minute)) {
+		t.Fatalf("다음 만료까지 60초인데 서버 캐시 만료 %v (현재 %v)", exp, e.now)
 	}
 }
 
@@ -357,7 +374,7 @@ func TestVerifyIsAtomicAndAudited(t *testing.T) {
 	var price int64
 	var n int
 	e.db.Get(&price, `SELECT price FROM offers WHERE id=$1`, id)
-	e.db.Get(&n, `SELECT count(*) FROM audit_logs WHERE entity='offer'`)
+	e.db.Get(&n, `SELECT count(*) FROM audit_logs WHERE action='offer.verify'`)
 	if price != 10000 || n != 0 {
 		t.Fatalf("실패 요청이 일부 저장됨: price=%d audit=%d", price, n)
 	}
@@ -371,7 +388,7 @@ func TestVerifyIsAtomicAndAudited(t *testing.T) {
 		Before  json.RawMessage `db:"before"`
 		After   json.RawMessage `db:"after"`
 	}
-	if err := e.db.Get(&a, `SELECT admin_id, before, after FROM audit_logs WHERE entity='offer' AND entity_id=$1`, id); err != nil {
+	if err := e.db.Get(&a, `SELECT admin_id, before, after FROM audit_logs WHERE action='offer.verify' AND entity_id=$1`, id); err != nil {
 		t.Fatal(err)
 	}
 	var b, af map[string]any
@@ -440,6 +457,7 @@ func TestIndexNowRetries(t *testing.T) {
 		}
 		return nil
 	}
+	e.db.MustExec(`DELETE FROM jobs`) // 시드가 남긴 작업은 제외한다
 	core.Enqueue(ctx, e.db, "indexnow", map[string]string{"path": "water/delivered-price"}, e.now)
 	e.srv.RunJobs(ctx)
 	var attempts int
@@ -467,39 +485,6 @@ func TestGoRejectsForeignDomain(t *testing.T) {
 	e.db.MustExec(`UPDATE offers SET url = 'http://shop-a.example.test/x' WHERE id = $1`, e.ids.OfferA)
 	if g := e.get("/go/" + strconv.FormatInt(e.ids.OfferA, 10)); g.Code != http.StatusGone {
 		t.Fatalf("http 주소 %d", g.Code)
-	}
-}
-
-func TestBotsAreNotCountedAsVisitors(t *testing.T) {
-	e := newEnv(t)
-	e.do("GET", delivered, "", map[string]string{"User-Agent": "Mozilla/5.0 (compatible; GPTBot/1.0)"})
-	e.do("GET", "/go/"+strconv.FormatInt(e.ids.OfferA, 10), "", map[string]string{"User-Agent": "Googlebot/2.1"})
-	var hits, visits, clicks int
-	e.db.Get(&hits, `SELECT count(*) FROM crawler_hits`)
-	e.db.Get(&visits, `SELECT count(*) FROM visits`)
-	e.db.Get(&clicks, `SELECT count(*) FROM outbound_clicks`)
-	if hits != 2 || visits != 0 || clicks != 0 {
-		t.Fatalf("hits=%d visits=%d clicks=%d", hits, visits, clicks)
-	}
-	// 사람 방문: 최초 유입 경로(AI)를 쿠키에 고정하고 이동 기록과 연결한다.
-	r := e.do("GET", delivered, "", map[string]string{"User-Agent": "Mozilla/5.0", "Referer": "https://chatgpt.com/"})
-	var vid, fs *http.Cookie
-	for _, c := range r.Result().Cookies() {
-		switch c.Name {
-		case "vid":
-			vid = c
-		case "fs":
-			fs = c
-		}
-	}
-	if vid == nil || fs == nil || fs.Value != "ai" {
-		t.Fatalf("쿠키 %v %v", vid, fs)
-	}
-	e.do("GET", "/go/"+strconv.FormatInt(e.ids.OfferA, 10)+"?from=water/delivered-price", "", map[string]string{"User-Agent": "Mozilla/5.0", "Referer": "https://example.test/"}, vid, fs)
-	var src string
-	e.db.Get(&src, `SELECT first_source FROM outbound_clicks WHERE visitor_id = $1`, vid.Value)
-	if src != "ai" {
-		t.Fatalf("이동 기록의 최초 유입=%q", src)
 	}
 }
 
@@ -534,4 +519,12 @@ func TestPriceReports(t *testing.T) {
 	if !limited {
 		t.Fatal("요청 빈도 제한이 동작해야 함")
 	}
+}
+
+// testWriter 는 서버 로그를 테스트 로그로 보낸다(오류 수준만).
+type testWriter struct{ t *testing.T }
+
+func (w testWriter) Write(p []byte) (int, error) {
+	w.t.Log(strings.TrimSpace(string(p)))
+	return len(p), nil
 }

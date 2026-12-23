@@ -2,64 +2,24 @@
 {{$a := .Admin}}
 <h1>운영자 화면</h1>
 {{range .Data.Alerts}}<p class="alert {{.Level}}" role="alert">{{.Message}}</p>{{end}}
-
+<p class="meta">상품 {{index .Data.Counts "products"}}개 · 판매 조건 {{index .Data.Counts "offers"}}개 · 품절 {{index .Data.Counts "sold_out"}}개 · 판매 중지 {{index .Data.Counts "suspended"}}개</p>
+<ul class="links">
+  <li><a href="/admin/offers">판매 조건</a> (<a href="/admin/offers/new">등록</a>)</li>
+  <li><a href="/admin/products">상품·규격</a> · <a href="/admin/categories">상품군·속성</a></li>
+  <li><a href="/admin/sellers">판매처</a> · <a href="/admin/shipping">배송 정책</a> · <a href="/admin/sources">데이터 원천</a></li>
+  <li><a href="/admin/pages">질문</a> · <a href="/admin/queue">재확인 대기열</a> · <a href="/admin/report">주간 보고서</a> · <a href="/admin/audit">변경 이력</a></li>
+  <li><a href="/admin/dashboard">운영 지표·수익</a> · <a href="/admin/affiliate">제휴·정산</a> · <a href="/admin/experiments">광고 실험</a> · <a href="/admin/aitest">AI 노출 시험</a> · <a href="/admin/feeds">상품 피드</a></li>
+</ul>
 <h2>질문</h2>
 <table class="admin">
   <thead><tr><th>ID</th><th>경로</th><th>질문</th><th>상태</th><th>버전</th><th>동작</th></tr></thead>
   <tbody>
   {{range .Data.Pages}}
   <tr>
-    <td>{{.ID}}</td><td>{{.Path}}</td><td>{{.Question}}</td>
-    <td>{{if .Published}}공개{{else}}비공개{{end}}</td><td>{{.Version}} · {{kstDate .Lastmod}}</td>
-    <td>
-      {{if $a.CanWrite}}
-      <form method="post" action="/admin/pages/{{.ID}}/publish" class="inline">
-        <input type="hidden" name="csrf" value="{{$a.CSRF}}">
-        {{if .Published}}<input type="hidden" name="action" value="unpublish"><button type="submit">비공개로</button>
-        {{else}}<input type="hidden" name="action" value="publish"><button type="submit">공개</button>{{end}}
-      </form>
-      {{end}}
-      {{if .Published}}<a href="/compare/{{.Path}}">보기</a>{{end}}
-    </td>
+    <td>{{.ID}}</td><td>{{.Path}}</td><td>{{.Question}}</td><td>{{if .Published}}공개{{else}}비공개{{end}}</td><td>{{.Version}}</td>
+    <td><a href="/admin/pages/{{.ID}}">편집</a> {{if .Published}}<a href="/compare/{{.Path}}">보기</a>{{end}}</td>
   </tr>
   {{end}}
   </tbody>
 </table>
-
-<h2>판매 조건</h2>
-<table class="admin">
-  <thead><tr><th>ID</th><th>상품</th><th>규격</th><th>판매처</th><th>가격</th><th>상태</th><th>확인 시각</th><th>만료</th><th>신고</th></tr></thead>
-  <tbody>
-  {{range .Data.Offers}}
-  <tr>
-    <td><a href="/admin/offers/{{.ID}}">{{.ID}}</a></td><td>{{.Product}}</td><td>{{.Variant}}</td><td>{{.Seller}}</td>
-    <td>{{won .Price}}</td><td>{{.Status}}</td><td>{{kst .VerifiedAt}}</td><td>{{kst .Expires}}</td><td>{{.Open}}</td>
-  </tr>
-  {{end}}
-  </tbody>
-</table>
-
-{{if $a.CanWrite}}
-<h2>판매 조건 등록</h2>
-<form method="post" action="/admin/offers" class="cond grid">
-  <input type="hidden" name="csrf" value="{{$a.CSRF}}">
-  <label>상품군(slug) <input name="category" required placeholder="water"></label>
-  <label>상품명 <input name="product_name" required></label>
-  <label>규격 <input name="variant_label" required></label>
-  <label>묶음 용량(mL, 가전은 비움) <input name="bundle_ml" type="number" min="1"></label>
-  <label>모델명(가전) <input name="model_code"></label>
-  <label>판매처 ID <input name="seller_id" type="number" required></label>
-  <label>원천 권한 ID <input name="source_license_id" type="number" required></label>
-  <label>배송 정책 ID <input name="shipping_policy_id" type="number"></label>
-  <label>게시물 ID <input name="external_listing_id"></label>
-  <label>구매 URL(https) <input name="url" type="url" required></label>
-  <label>가격(원) <input name="price" type="number" min="1" required></label>
-  <label>재고(비움=제한 없음) <input name="stock" type="number" min="0"></label>
-  <label>필수 옵션비(0=무료, 비움=미확인) <input name="option_fee" type="number" min="0"></label>
-  <label>설치비 <input name="install_fee" type="number" min="0"></label>
-  <label>수거비 <input name="removal_fee" type="number" min="0"></label>
-  <label>연결할 질문 ID <input name="page_id" type="number"></label>
-  <button type="submit">등록</button>
-</form>
-{{end}}
 {{end}}
