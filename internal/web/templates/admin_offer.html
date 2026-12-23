@@ -1,0 +1,33 @@
+{{define "content"}}
+{{$a := .Data.Admin}}
+{{$o := .Data.Offer}}
+<h1>판매 조건 #{{$o.ID}}</h1>
+<p>{{$o.Product}} {{$o.Variant}} · {{$o.Seller}} · {{won $o.Price}} · 상태 {{$o.Status}}<br>
+확인 {{kst $o.VerifiedAt}} · 만료 {{kst $o.Expires}}</p>
+{{if $a.CanWrite}}
+<h2>재확인·수정</h2>
+<p class="meta">빈 칸은 변경하지 않습니다. 비용 칸에 <code>-</code> 를 넣으면 미확인(재고는 제한 없음)으로 바꿉니다.</p>
+<form method="post" action="/admin/offers/{{$o.ID}}/verify" class="cond grid">
+  <input type="hidden" name="csrf" value="{{$a.CSRF}}">
+  <label>가격(원) <input name="price" type="number" min="1" placeholder="{{$o.Price}}"></label>
+  <label>재고 <input name="stock" placeholder="{{if .Data.Row.Stock.Valid}}{{.Data.Row.Stock.Int64}}{{else}}제한 없음{{end}}"></label>
+  <label>상태
+    <select name="status"><option value="">변경 없음</option><option value="active">판매 중</option><option value="sold_out">품절</option><option value="suspended">판매 중지</option></select>
+  </label>
+  <label>필수 옵션비 <input name="option_fee"></label>
+  <label>설치비 <input name="install_fee"></label>
+  <label>수거비 <input name="removal_fee"></label>
+  <label>메모 <input name="note" maxlength="200"></label>
+  <label>소요 시간(초) <input name="seconds" type="number" min="0"></label>
+  <button type="submit">저장</button>
+</form>
+{{end}}
+<h2>확인 이력</h2>
+<table class="admin"><thead><tr><th>시각</th><th>가격</th><th>재고</th><th>상태</th><th>옵션비</th><th>메모</th></tr></thead><tbody>
+{{range .Data.Observations}}<tr><td>{{kst .ObservedAt}}</td><td>{{won .Price}}</td><td>{{if .Stock.Valid}}{{.Stock.Int64}}{{else}}제한 없음{{end}}</td><td>{{.Status}}</td><td>{{if .OptionFee.Valid}}{{won .OptionFee.Int64}}{{else}}미확인{{end}}</td><td>{{.Note}}</td></tr>{{end}}
+</tbody></table>
+<h2>변경 기록</h2>
+<table class="admin"><thead><tr><th>시각</th><th>운영자</th><th>동작</th><th>변경 전</th><th>변경 후</th></tr></thead><tbody>
+{{range .Data.Audit}}<tr><td>{{kst .CreatedAt}}</td><td>{{if .AdminID.Valid}}{{.AdminID.Int64}}{{end}}</td><td>{{.Action}}</td><td><code>{{printf "%s" .Before}}</code></td><td><code>{{printf "%s" .After}}</code></td></tr>{{end}}
+</tbody></table>
+{{end}}

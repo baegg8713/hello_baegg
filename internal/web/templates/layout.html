@@ -1,0 +1,32 @@
+{{define "layout"}}<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+{{if .Description}}<meta name="description" content="{{.Description}}">{{end}}
+{{if .Canonical}}<link rel="canonical" href="{{.Canonical}}">{{end}}
+{{if .NoIndex}}<meta name="robots" content="noindex, nofollow">{{end}}
+<link rel="stylesheet" href="/static/site.css">
+{{.JSONLD}}
+</head>
+<body>
+<header class="site-header">
+  <a class="brand" href="/">결제 총액 비교</a>
+  <nav>
+    <a href="/about/method">계산 방법</a>
+    <a href="/about/privacy">개인정보</a>
+    {{if .Admin}}<a href="/admin">운영</a> <a href="/admin/queue">대기열</a> <a href="/admin/report">보고서</a>
+    <form method="post" action="/admin/logout" class="inline"><input type="hidden" name="csrf" value="{{.Admin.CSRF}}"><button type="submit">로그아웃</button></form>{{end}}
+  </nav>
+</header>
+<main>
+{{if .Flash}}<p class="flash" role="status">{{.Flash}}</p>{{end}}
+{{template "content" .}}
+</main>
+<footer class="site-footer">
+  <p>가격은 확인 시각 기준이며 판매처에서 바뀔 수 있습니다. 결제는 판매처에서 진행합니다.</p>
+</footer>
+</body>
+</html>
+{{end}}

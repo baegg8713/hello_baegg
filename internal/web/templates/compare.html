@@ -1,0 +1,83 @@
+{{define "content"}}
+{{$d := .Data}}
+<h1>{{$d.Page.Question}}</h1>
+
+<p class="notice">{{$d.Disclosure}}</p>
+
+<section class="conclusion" aria-labelledby="c-h">
+  <h2 id="c-h">결론</h2>
+  <p>{{$d.Conclusion}}</p>
+  <p class="meta">계산 시각 {{$d.ComputedAt}} · 결과 버전 {{$d.Page.Version}}</p>
+</section>
+
+<section aria-labelledby="f-h">
+  <h2 id="f-h">조건</h2>
+  {{if $d.FormError}}<p class="error" role="alert">{{$d.FormError}}</p>{{end}}
+  <form method="get" action="/compare/{{$d.Page.Path}}" class="cond">
+    {{if eq $d.Mode "water_min"}}
+      <label>최소 용량(L) <input type="number" name="min_l" min="1" max="1000" value="{{$d.Input.MinL}}" inputmode="numeric"></label>
+      <label>총액 상한(원, 선택) <input type="number" name="max_won" min="1" value="{{$d.BudgetValue}}" inputmode="numeric"></label>
+    {{else if eq $d.Mode "water_small"}}
+      <label>최소 병 수 <input type="number" name="bottles" min="1" value="{{$d.Input.Bottles}}" inputmode="numeric"></label>
+      <label>총액 상한(원, 선택) <input type="number" name="max_won" min="1" value="{{$d.BudgetValue}}" inputmode="numeric"></label>
+    {{else if eq $d.Mode "water_budget"}}
+      <label>예산(원) <input type="number" name="budget_won" min="1" value="{{$d.BudgetValue}}" inputmode="numeric"></label>
+    {{else}}
+      <p>이 질문은 지정 모델 기준이며 입력할 조건이 없습니다.</p>
+    {{end}}
+    {{if or (eq $d.Mode "water_min") (eq $d.Mode "water_small") (eq $d.Mode "water_budget")}}<button type="submit">다시 계산</button>{{end}}
+  </form>
+  {{if $d.Presets}}<p class="presets">{{range $d.Presets}}<a href="{{.URL}}">{{.Label}}</a> {{end}}</p>{{end}}
+</section>
+
+<section aria-labelledby="r-h">
+  <h2 id="r-h">순위표</h2>
+  {{if $d.NoResult}}
+    <p class="empty">조건을 만족하는 결과가 없습니다. 제외 사유는 아래에 표시합니다.</p>
+  {{end}}
+  {{range $d.Rows}}
+  <table class="rank">
+    <caption>{{.Rank}}위 · 결제 총액 {{won .Total}}{{if .UnitPerL}} · {{comma .UnitPerL}}원/L{{end}}{{if .TotalML}} · 총 {{liters .TotalML}}{{end}}{{if gt (len .Lines) 1}} · 여러 판매처 조합{{end}}</caption>
+    <thead><tr><th scope="col">판매처</th><th scope="col">수량</th><th scope="col">상품 금액</th><th scope="col">배송비</th><th scope="col">필수 옵션비</th>{{if $d.Page.IsAppliance}}<th scope="col">설치비</th><th scope="col">수거비</th>{{end}}<th scope="col">소계</th><th scope="col">구매</th></tr></thead>
+    <tbody>
+    {{range .Lines}}
+    <tr>
+      <th scope="row" data-label="판매처">{{.Seller}}<br><small>{{.Name}}</small></th>
+      <td data-label="수량">{{if $d.Page.IsAppliance}}1대{{else}}{{.Bundles}}묶음 ({{liters .ML}}){{end}}</td>
+      <td data-label="상품 금액">{{won .Goods}}</td>
+      <td data-label="배송비">{{won .Shipping}}</td>
+      <td data-label="필수 옵션비">{{won .Option}}</td>
+      {{if $d.Page.IsAppliance}}<td data-label="설치비">{{won .Install}}</td><td data-label="수거비">{{won .Removal}}</td>{{end}}
+      <td data-label="소계"><strong>{{won .Total}}</strong></td>
+      <td data-label="구매"><a class="button" rel="nofollow sponsored noopener" href="/go/{{.OfferID}}?from={{$d.Page.Path}}">{{.Seller}}에서 구매</a></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{end}}
+</section>
+
+<section aria-labelledby="b-h">
+  <h2 id="b-h">계산 근거와 제외 사유</h2>
+  <ul>{{range $d.Method}}<li>{{.}}</li>{{end}}</ul>
+  {{if $d.Excluded}}
+  <h3>제외된 판매 조건</h3>
+  <ul class="excluded">
+    {{range $d.Excluded}}<li>{{.Seller}} · {{.Name}}: {{.Reason}}</li>{{end}}
+  </ul>
+  {{end}}
+  {{if $d.Attributions}}<p class="meta">데이터 출처: {{range $i, $a := $d.Attributions}}{{if $i}}, {{end}}{{$a}}{{end}}</p>{{end}}
+  <details>
+    <summary>가격이 다르게 보이나요? 오류 신고</summary>
+    <form method="post" action="/api/price-reports" class="report">
+      <label>판매 조건
+        <select name="offer_id">
+        {{range $d.Rows}}{{range .Lines}}<option value="{{.OfferID}}">{{.Seller}} · {{.Name}}</option>{{end}}{{end}}
+        </select>
+      </label>
+      <label>내용 <input type="text" name="message" maxlength="500"></label>
+      <button type="submit">신고</button>
+    </form>
+  </details>
+</section>
+{{end}}

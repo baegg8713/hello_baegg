@@ -1,0 +1,7 @@
+{{define "content"}}
+<h1>{{.Data.Name}} 비교 질문</h1>
+<ul class="questions">
+{{range .Data.Pages}}<li><a href="/compare/{{.Path}}">{{.Question}}</a></li>{{end}}
+</ul>
+<p><a href="/">처음으로</a></p>
+{{end}}

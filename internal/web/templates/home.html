@@ -1,0 +1,20 @@
+{{define "content"}}
+<h1>배송비까지 포함한 결제 총액으로 비교합니다</h1>
+<p class="notice">{{.Data.Disclosure}}</p>
+<p>상품 가격만이 아니라 배송비, 필수 옵션비, 설치·수거비를 더한 실제 결제 총액으로 판매처를 비교합니다. 수량이나 예산을 바꾸면 순위가 다시 계산됩니다.</p>
+{{range .Data.Groups}}
+<section>
+  <h2><a href="/category/{{.Slug}}">{{.Name}}</a></h2>
+  <ul class="questions">
+  {{range .Pages}}<li><a href="/compare/{{.Path}}">{{.Question}}</a></li>{{end}}
+  </ul>
+</section>
+{{else}}
+<p>공개된 질문이 아직 없습니다.</p>
+{{end}}
+<section>
+  <h2>계산 방법 요약</h2>
+  <ul>{{range .Data.Method}}<li>{{.}}</li>{{end}}</ul>
+  <p><a href="/about/method">자세히 보기</a></p>
+</section>
+{{end}}

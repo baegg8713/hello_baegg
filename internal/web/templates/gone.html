@@ -1,0 +1,5 @@
+{{define "content"}}
+<h1>{{.Data.Title}}</h1>
+<p>{{.Data.Message}}</p>
+{{if .Data.Compare}}<p><a class="button" href="{{.Data.Compare}}">최신 결과로 다시 비교하기</a></p>{{else}}<p><a href="/">처음으로</a></p>{{end}}
+{{end}}

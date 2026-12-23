@@ -1,0 +1,27 @@
+{{define "content"}}
+{{$a := .Admin}}
+<h1>재확인 대기열</h1>
+<p class="meta">신고 건, 만료 건, 만료 임박(2시간 이내) 순서입니다.</p>
+<h2>가격 오류 신고</h2>
+{{range .Data.Reports}}
+<form method="post" action="/admin/reports/{{.ID}}/resolve" class="cond grid">
+  <input type="hidden" name="csrf" value="{{$a.CSRF}}">
+  <p>#{{.ID}} · <a href="/admin/offers/{{.OfferID}}">판매 조건 {{.OfferID}}</a> · {{.Seller}} {{.Product}} · 접수 {{kst .CreatedAt}}<br>{{.Message}}</p>
+  <label>처리 내용 <input name="resolution" maxlength="500"></label>
+  <label>소요 시간(초) <input name="seconds" type="number" min="0"></label>
+  <button type="submit" name="action" value="resolve">처리 완료</button>
+  <button type="submit" name="action" value="dismiss">기각</button>
+</form>
+{{else}}<p>처리할 신고가 없습니다.</p>{{end}}
+<h2>재확인 대상</h2>
+<table class="admin"><thead><tr><th>구분</th><th>ID</th><th>상품</th><th>판매처</th><th>가격</th><th>만료</th><th>빠른 재확인</th></tr></thead><tbody>
+{{range .Data.Rows}}
+<tr><td>{{.Reason}}</td><td><a href="/admin/offers/{{.ID}}">{{.ID}}</a></td><td>{{.Product}} {{.Variant}}</td><td>{{.Seller}}</td><td>{{won .Price}}</td><td>{{kst .Expires}}</td>
+<td>{{if $a.CanWrite}}<form method="post" action="/admin/offers/{{.ID}}/verify" class="inline">
+<input type="hidden" name="csrf" value="{{$a.CSRF}}"><input type="hidden" name="next" value="queue">
+<input name="price" type="number" min="1" placeholder="{{.Price}}" aria-label="가격"><input name="seconds" type="number" min="0" placeholder="초" aria-label="소요 시간(초)">
+<select name="status" aria-label="상태"><option value="">상태 유지</option><option value="active">판매 중</option><option value="sold_out">품절</option><option value="suspended">중지</option></select>
+<button type="submit">재확인</button></form>{{end}}</td></tr>
+{{else}}<tr><td colspan="7">대기 중인 항목이 없습니다.</td></tr>{{end}}
+</tbody></table>
+{{end}}
